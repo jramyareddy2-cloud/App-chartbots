@@ -1,0 +1,142 @@
+"""Estate store.
+
+Serverless functions (Vercel) keep no memory between requests, so the store is
+pluggable:
+  * Upstash Redis over REST when KV_REST_API_URL / KV_REST_API_TOKEN are set
+    (the variables Vercel's Upstash integration injects), and
+  * process memory otherwise (local development).
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+import uuid
+from typing import Any
+
+import httpx
+
+H, D = 3600_000, 86_400_000
+
+SEED = [
+    ("g-web-1", "gcp", "vm", "web-frontend-1", "us-central1", "e2-standard-4", 1, "prod", "healthy", 41 * D, None),
+    ("g-batch-1", "gcp", "vm", "batch-worker-1", "us-central1", "e2-standard-2", 1, "prod", "degraded", 33 * D, ("disk-full", 2.2 * H)),
+    ("g-gke-1", "gcp", "k8s", "gke-prod", "us-central1", "e2-standard-4", 3, "prod", "failing", 58 * D, ("crashloop", 0.6 * H)),
+    ("g-sql-1", "gcp", "sql", "orders-db", "us-central1", "db-custom-2-7680", 1, "prod", "degraded", 58 * D, ("sql-conn", 1.4 * H)),
+    ("g-bkt-1", "gcp", "storage", "lumen-assets-prod", "us-central1", "1 TB", 1, "prod", "healthy", 90 * D, None),
+    ("g-run-1", "gcp", "serverless", "pricing-api", "europe-west1", "1 vCPU / 512 MiB", 1, "prod", "healthy", 21 * D, None),
+    ("g-vpc-1", "gcp", "network", "prod-vpc", "us-central1", "custom subnets", 1, "prod", "healthy", 120 * D, None),
+    ("a-jump-1", "azure", "vm", "jumpbox-01", "eastus", "B2s", 1, "prod", "failing", 64 * D, ("nsg-ssh", 0.3 * H)),
+    ("a-aks-1", "azure", "k8s", "aks-analytics", "westeurope", "D2s_v5", 3, "prod", "healthy", 47 * D, None),
+    ("a-sql-1", "azure", "sql", "reporting-sqldb", "eastus", "S3", 1, "prod", "healthy", 75 * D, None),
+    ("a-st-1", "azure", "storage", "lumenlogs01", "eastus", "Standard_LRS 5 TB", 1, "prod", "healthy", 75 * D, None),
+    ("a-app-1", "azure", "serverless", "storefront-web", "eastus", "P1v3", 2, "prod", "failing", 30 * D, ("app-502", 0.9 * H)),
+    ("a-vnet-1", "azure", "network", "vnet-prod", "eastus", "10.20.0.0/16", 1, "prod", "healthy", 120 * D, None),
+    ("a-build-1", "azure", "vm", "build-agent-02", "westeurope", "D2s_v5", 1, "dev", "healthy", 12 * D, None),
+]
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def seed_resources() -> list[dict]:
+    n = now_ms()
+    out = []
+    for rid, cloud, kind, name, region, size, count, env, status, age, inc in SEED:
+        r: dict[str, Any] = {"id": rid, "cloud": cloud, "kind": kind, "name": name, "region": region, "size": size,
+                             "count": count, "env": env, "status": status, "created": n - int(age)}
+        if inc:
+            r["incident"] = {"rb": inc[0], "opened": n - int(inc[1])}
+        out.append(r)
+    return out
+
+
+class MemoryBackend:
+    def __init__(self) -> None:
+        self.data: dict[str, str] = {}
+
+    async def get(self, key: str) -> str | None:
+        return self.data.get(key)
+
+    async def set(self, key: str, value: str) -> None:
+        self.data[key] = value
+
+
+class UpstashBackend:
+    def __init__(self, url: str, token: str) -> None:
+        self.url, self.headers = url.rstrip("/"), {"Authorization": f"Bearer {token}"}
+
+    async def _cmd(self, *args: str) -> Any:
+        async with httpx.AsyncClient(timeout=10) as c:
+            r = await c.post(self.url, headers=self.headers, json=list(args))
+            r.raise_for_status()
+            return r.json().get("result")
+
+    async def get(self, key: str) -> str | None:
+        return await self._cmd("GET", key)
+
+    async def set(self, key: str, value: str) -> None:
+        await self._cmd("SET", key, value)
+
+
+def _backend():
+    url, token = os.getenv("KV_REST_API_URL"), os.getenv("KV_REST_API_TOKEN")
+    return UpstashBackend(url, token) if url and token else MemoryBackend()
+
+
+class Store:
+    """The estate is small, so it is kept as two JSON documents: resources and events."""
+
+    def __init__(self) -> None:
+        self.b = _backend()
+        self.persistent = isinstance(self.b, UpstashBackend)
+
+    async def resources(self) -> list[dict]:
+        raw = await self.b.get("meridian:res")
+        if raw is None:
+            res = seed_resources()
+            await self.b.set("meridian:res", json.dumps(res))
+            await self.event("info", "Sample estate loaded: 14 resources across Google Cloud and Azure")
+            return res
+        return json.loads(raw)
+
+    async def save(self, res: list[dict]) -> None:
+        await self.b.set("meridian:res", json.dumps(res))
+
+    async def get(self, rid: str) -> dict | None:
+        return next((r for r in await self.resources() if r["id"] == rid), None)
+
+    async def put(self, r: dict) -> dict:
+        res = [x for x in await self.resources() if x["id"] != r["id"]] + [r]
+        await self.save(res)
+        return r
+
+    async def patch(self, rid: str, fields: dict) -> dict | None:
+        r = await self.get(rid)
+        if not r:
+            return None
+        r.update(fields)
+        for k in [k for k, v in fields.items() if v is None]:
+            r.pop(k, None)
+        return await self.put(r)
+
+    async def remove(self, rid: str) -> None:
+        await self.save([x for x in await self.resources() if x["id"] != rid])
+
+    async def events(self) -> list[dict]:
+        raw = await self.b.get("meridian:log")
+        return json.loads(raw) if raw else []
+
+    async def event(self, kind: str, text: str, **extra: Any) -> dict:
+        e = {"id": uuid.uuid4().hex[:12], "ts": now_ms(), "kind": kind, "text": text, **extra}
+        log = [e] + await self.events()
+        await self.b.set("meridian:log", json.dumps(log[:80]))
+        return e
+
+    async def reset(self) -> None:
+        await self.save(seed_resources())
+        await self.event("info", "Sample estate reset: 14 resources across Google Cloud and Azure")
+
+
+store = Store()

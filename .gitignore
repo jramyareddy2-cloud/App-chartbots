@@ -1,0 +1,23 @@
+# secrets
+.env
+.env.*
+!.env.example
+*.tfvars
+!example.tfvars
+
+# python
+api/.venv/
+__pycache__/
+*.pyc
+
+# node / next
+web/node_modules/
+web/.next/
+web/out/
+.vercel/
+
+# terraform / opentofu
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl

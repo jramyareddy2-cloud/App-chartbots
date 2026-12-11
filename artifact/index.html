@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meridian cloud ops</title>
+<meta name="claude:search" content="A cloud operations console for Google Cloud and Azure with an estate board of resources coloured by health, service-level objectives and costs. Users describe infrastructure in plain words and an agent answers with an editable A2UI plan they provision, and they work open incidents through scripted step-by-step runbooks with real gcloud and az commands. Resembles an SRE control room or a cloud management portal.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap">
+<style>
+/* VOICE work: an operations console colleagues trust during an incident
+   IDEA a planning office's site plan: two estates drawn as ruled boards, every resource a labelled plot
+   PICTURE the estate board, Google Cloud and Azure side by side, region rows, tiles coloured by health
+   COLOUR stone ground, black ink and header, white panels, brick for failing, ochre for degraded
+   TYPE Schibsted Grotesk 800 for titles and figures, Schibsted Grotesk for text, system mono for commands
+   LAYOUT laptop: finding and figures across the top, board full width, SLO table beside costs; phone: stacked */
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#ffffff,#221f1c);--ink:light-dark(#151311,#efebe4);--mute:light-dark(#5f5a52,#a9a298);--line:light-dark(#cdc8bf,#3b352f);--brick:light-dark(#c8371e,#ec6247);--ochre:light-dark(#9a6200,#e2a540);--soft:light-dark(#f3f1ed,#1c1a17);--head:#151311;--headink:#efebe4;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,h4{margin:0;line-height:1.08;letter-spacing:-.02em;text-wrap:balance}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--brick);outline-offset:2px}
+.band{padding-block:clamp(22px,3.4vw,48px);padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1280px;margin:0 auto}
+.muted{color:var(--mute)}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.top{background:var(--head);color:var(--headink);padding-block:0;position:sticky;top:0;z-index:5}
+.top .wrap{display:flex;align-items:center;gap:20px;flex-wrap:wrap;min-height:60px}
+.mark{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;letter-spacing:-.02em}
+.mark svg{width:26px;height:26px}
+.nav{display:flex;gap:2px;flex-wrap:wrap}
+.nav a{color:inherit;text-decoration:none;padding:18px 14px 16px;border-bottom:3px solid transparent;font-weight:500}
+.nav a[aria-current=page]{border-color:var(--brick)}
+.nav a:hover{background:#ffffff14}
+.pills{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.pill{font-size:13px;border:1px solid #ffffff38;border-radius:99px;padding:3px 10px;white-space:nowrap}
+.pill[data-on="1"]{background:var(--headink);color:var(--head)}
+.btn{min-height:44px;padding:9px 16px;border:1px solid var(--ink);background:var(--panel);border-radius:4px;cursor:pointer;font-weight:500}
+.btn.primary{background:var(--ink);color:var(--bg)}
+.btn.ghost{border-color:var(--line)}
+.btn.danger{background:var(--brick);border-color:var(--brick);color:#fff}
+.btn:disabled{opacity:.5;cursor:default}
+.link{background:none;border:0;padding:0;font-weight:700;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px;text-align:left}
+/* estate */
+.lead{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.6fr);gap:28px;align-items:end}
+.lead h1{font-size:clamp(30px,3.6vw,48px);font-weight:800}
+.lead p{margin:10px 0 0;color:var(--mute);max-width:60ch}
+#figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:2px solid var(--ink)}
+.fig-n{padding:12px 14px 4px 0;border-right:1px solid var(--line);margin-right:14px}
+.fig-n:last-child{border-right:0;margin-right:0}
+.fig-n span{display:block;font-size:13px;color:var(--mute)}
+.fig-n b{display:block;font-size:clamp(26px,3vw,40px);font-weight:800;letter-spacing:-.02em;line-height:1.1}
+.fig-n small{display:block;font-size:13px;color:var(--mute)}
+.fig-n.hot b{color:var(--brick)}
+#board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:22px}
+.cloud{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px}
+.cloud>header{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;border-bottom:2px solid var(--ink);padding-bottom:10px;margin-bottom:4px}
+.cloud>header h3{font-size:22px;font-weight:800}
+.cloud>header span{color:var(--mute);font-size:13px}
+.cloud>header b{margin-left:auto;font-variant-numeric:tabular-nums}
+.region{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.region:last-child{border-bottom:0}
+.region h4{font-size:14px;font-weight:700;padding-top:6px;font-family:var(--mono);letter-spacing:0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.tile{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;padding:10px 11px;border:1px solid var(--line);border-radius:4px;background:var(--soft);cursor:pointer;min-height:100px;transition:transform .15s}
+.tile:hover{transform:translateY(-2px);border-color:var(--ink)}
+.tile:focus-visible{outline:3px solid var(--brick);outline-offset:2px}
+.tile .k{font-size:13px;color:var(--mute)}
+.tile strong{font-size:15px;overflow-wrap:anywhere;line-height:1.2}
+.tile .m{font-size:13px;font-family:var(--mono);color:var(--mute)}
+.tile .f{margin-top:auto;display:flex;align-items:center;gap:6px;font-size:13px;font-weight:500}
+.tile .f .num{margin-left:auto}
+.dot{display:inline-block;width:9px;height:9px;background:var(--ink);flex:none}
+.s-degraded{background:color-mix(in srgb,var(--ochre) 16%,var(--panel))}
+.s-degraded .dot,.stat.s-degraded .dot{background:var(--ochre);border-radius:50%}
+.tile.s-failing{background:var(--brick);border-color:var(--brick);color:#fff}
+.tile.s-failing .k,.tile.s-failing .m{color:#ffffffd0}
+.tile.s-failing .dot{background:#fff;transform:rotate(45deg)}
+.stat.s-failing .dot{background:var(--brick);transform:rotate(45deg)}
+.s-provisioning{border-style:dashed}
+.s-provisioning .dot{background:transparent;border:2px solid var(--ink);animation:spin 1.2s linear infinite}
+.tile.s-failed{background:repeating-linear-gradient(-45deg,var(--soft) 0 8px,color-mix(in srgb,var(--brick) 12%,var(--soft)) 8px 16px);border-color:var(--brick)}
+.s-failed .dot{background:var(--brick);border-radius:50%}
+@keyframes spin{to{transform:rotate(360deg)}}
+#empty{background:var(--panel);border:1px dashed var(--line);border-radius:6px;padding:32px;margin-top:22px;text-align:center}
+.two{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:18px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:18px}
+.panel>h2{font-size:22px;font-weight:800;margin-bottom:4px}
+.panel>p.sub{margin:0 0 12px;color:var(--mute);font-size:14px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:500;color:var(--mute);font-size:13px;border-bottom:2px solid var(--ink);padding:6px 8px}
+td{border-bottom:1px solid var(--line);padding:8px}
+th.num,td.num{text-align:right}
+.bar{display:inline-block;width:90px;height:8px;background:var(--soft);border:1px solid var(--line);vertical-align:middle;margin-right:8px}
+.bar i{display:block;height:100%;background:var(--ink)}
+.bar.warn i{background:var(--ochre)}
+.bar.bad i{background:var(--brick)}
+.crow{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}
+.cbar{height:14px;background:var(--soft)}
+.cbar i{display:block;height:100%;background:var(--ink)}
+/* provision + troubleshoot */
+.work{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.3fr);gap:18px;align-items:start}
+.work h1{font-size:clamp(30px,3.4vw,44px);font-weight:800;margin-bottom:8px}
+.work .intro{color:var(--mute);margin:0 0 16px;max-width:62ch}
+.mode{display:flex;align-items:center;gap:10px;font-size:14px;margin-bottom:12px;flex-wrap:wrap}
+.mode input{width:20px;height:20px;accent-color:var(--ink)}
+#presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+#presets button{min-height:36px;border:1px solid var(--line);background:var(--soft);border-radius:99px;padding:5px 12px;cursor:pointer;font-size:14px;text-align:left}
+#presets button:hover{border-color:var(--ink)}
+#chat{max-height:300px;overflow:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.msg{padding:9px 12px;border-radius:6px;background:var(--soft);font-size:15px}
+.msg.you{background:var(--ink);color:var(--bg);align-self:flex-end;max-width:88%}
+.msg b{font-size:13px;display:block;opacity:.75;font-weight:500}
+.msg p{margin:2px 0 0}
+#p-form{display:flex;gap:8px}
+#p-form textarea{flex:1;min-height:52px;border:1px solid var(--ink);border-radius:4px;padding:10px;font-size:16px;background:var(--panel);resize:vertical}
+.busy{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--soft);border-radius:4px;margin-bottom:12px;font-size:14px}
+.busy::before{content:"";width:14px;height:14px;border:2px solid var(--ink);border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
+.busy button{margin-left:auto;min-height:36px}
+.stagebox{margin-top:14px}
+.stagebox h3,.panel h3{font-size:16px;margin:14px 0 8px}
+.stages{list-style:none;margin:0;padding:0;counter-reset:s}
+.stages li{display:grid;grid-template-columns:22px minmax(0,1fr);column-gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px;color:var(--mute)}
+.stages li em{grid-row:span 2;width:14px;height:14px;margin-top:4px;border:2px solid var(--line);border-radius:50%}
+.stages li small{grid-column:2;font-size:13px}
+.stages li small:empty{display:none}
+.stages li.run{color:var(--ink)}.stages li.run em{border-color:var(--ink);border-right-color:transparent;animation:spin .8s linear infinite}
+.stages li.done{color:var(--ink)}.stages li.done em{background:var(--ink);border-color:var(--ink)}
+.stages li.fail{color:var(--brick)}.stages li.fail em{background:var(--brick);border-color:var(--brick);border-radius:2px}
+.codebox{position:relative}
+.codebox pre,.a2-code pre{margin:0;background:var(--head);color:#e9e4da;padding:14px;border-radius:4px;font:13px/1.55 var(--mono);overflow-x:auto;white-space:pre}
+.copy,.a2-copy{position:absolute;right:8px;top:8px;min-height:32px;padding:3px 10px;font-size:13px;border:1px solid #ffffff40;background:#ffffff14;color:#efebe4;border-radius:3px;cursor:pointer}
+.empty-s{padding:28px;border:1px dashed var(--line);border-radius:6px;text-align:center;color:var(--mute)}
+#incidents,#library{list-style:none;margin:0;padding:0}
+.inc{all:unset;box-sizing:border-box;width:100%;display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start;padding:10px;border-bottom:1px solid var(--line);cursor:pointer;border-radius:4px}
+.inc:hover,.inc.cur{background:var(--soft)}
+.inc:focus-visible{outline:3px solid var(--brick)}
+.inc strong{display:block;font-size:15px}
+.inc small{color:var(--mute);font-size:13px}
+.sev{font-size:12px;font-weight:700;padding:2px 6px;border:1px solid var(--ink);border-radius:3px;margin-top:2px}
+.sev.SEV1{background:var(--brick);border-color:var(--brick);color:#fff}
+.sev.SEV2{background:var(--ochre);border-color:var(--ochre);color:#fff}
+#library li{padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+#library b{display:block}
+#library span{color:var(--mute);font-size:13px}
+#steps{display:flex;gap:4px;list-style:none;margin:0 0 14px;padding:0;flex-wrap:wrap}
+#steps li{flex:1 1 120px;font-size:13px;padding:8px 10px;border-top:4px solid var(--line);color:var(--mute)}
+#steps li.run{border-color:var(--ink);color:var(--ink);font-weight:700}
+#steps li.done{border-color:var(--ink);color:var(--ink)}
+#steps em{display:none}
+/* A2UI catalog styles */
+.a2-surface{display:flex;flex-direction:column;gap:12px}
+.a2-surface.busy{opacity:.6}
+.a2-surface+.a2-surface{border-top:2px solid var(--ink);padding-top:14px;margin-top:6px}
+.a2-flex{display:flex;gap:12px}
+.a2-column{flex-direction:column}
+.a2-row{flex-direction:row;flex-wrap:wrap;align-items:center}
+.a2-flex[data-align=start]{align-items:flex-start}.a2-flex[data-align=end]{align-items:flex-end}.a2-flex[data-align=stretch]{align-items:stretch}
+.a2-flex[data-dist=spaceBetween]{justify-content:space-between}.a2-flex[data-dist=end]{justify-content:flex-end}.a2-flex[data-dist=center]{justify-content:center}
+.a2-card{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:14px}
+.a2-text p,.a2-text{margin:0}
+.a2-h1,.a2-h2,.a2-h3{font-size:22px;font-weight:800;letter-spacing:-.02em;line-height:1.15}
+.a2-h4,.a2-h5{font-size:16px;font-weight:700}
+.a2-caption{font-size:14px;color:var(--mute)}
+.a2-text code{font-family:var(--mono);font-size:.9em;background:var(--soft);padding:1px 4px;border-radius:3px}
+.a2-divider{height:1px;background:var(--line)}
+.a2-icon{display:flex}
+.a2-ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.a2-btn{min-height:44px;padding:9px 16px;border:1px solid var(--ink);background:var(--panel);border-radius:4px;cursor:pointer;font-weight:500;text-align:left}
+.a2-btn.primary{background:var(--ink);color:var(--bg)}
+.a2-btn .a2-text{color:inherit}
+.a2-btn:disabled{opacity:.55;cursor:default}
+.a2-label{display:block;font-size:13px;color:var(--mute);margin-bottom:4px;font-weight:500}
+.a2-textfield input,.a2-textfield textarea,.a2-datetimeinput input,.a2-multiplechoice select{width:100%;min-height:44px;padding:8px 10px;font-size:16px;border:1px solid var(--ink);border-radius:4px;background:var(--panel)}
+.a2-textfield input[aria-invalid]{border-color:var(--brick);outline:2px solid var(--brick)}
+.a2-chips{display:flex;flex-wrap:wrap;gap:6px}
+.a2-chip{min-height:40px;padding:6px 12px;border:1px solid var(--line);background:var(--panel);border-radius:4px;cursor:pointer;font-size:14px;font-family:var(--mono)}
+.a2-chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.a2-range{display:flex;align-items:center;gap:12px}
+.a2-range input{flex:1;accent-color:var(--ink);height:28px}
+.a2-range output{font-weight:800;font-size:20px;min-width:2ch;text-align:right}
+.a2-checkbox label{display:flex;gap:10px;align-items:center}
+.a2-checkbox input{width:20px;height:20px;accent-color:var(--ink)}
+.a2-checkbox .a2-label{margin:0;color:var(--ink);font-size:15px}
+.a2-code{position:relative}
+.a2-badge{display:inline-block;align-self:flex-start;font-size:14px;padding:4px 10px;border-radius:4px;border:1px solid var(--line);background:var(--panel)}
+.a2-badge[data-tone=ok]{border-color:var(--ink)}
+.a2-badge[data-tone=warn]{background:color-mix(in srgb,var(--ochre) 18%,var(--panel));border-color:var(--ochre)}
+.a2-badge[data-tone=bad]{background:var(--brick);border-color:var(--brick);color:#fff}
+.a2-meter{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px}
+.a2-meter .a2-label{margin:0}
+.a2-track{height:10px;background:var(--panel);border:1px solid var(--line)}
+.a2-track i{display:block;height:100%;background:var(--ink)}
+.a2-meter[data-tone=warn] i{background:var(--ochre)}.a2-meter[data-tone=bad] i{background:var(--brick)}
+.a2-tabbar{display:flex;gap:4px;border-bottom:1px solid var(--line)}
+.a2-tabbar button{border:0;background:none;padding:10px 12px;cursor:pointer;border-bottom:3px solid transparent}
+.a2-tabbar button[aria-selected=true]{border-color:var(--ink);font-weight:700}
+.a2-missing{font-size:13px;color:var(--brick)}
+.a2-dialog{border:1px solid var(--line);border-radius:6px;padding:18px;background:var(--panel);color:var(--ink)}
+/* inspector, drawer, misc */
+details.insp summary{cursor:pointer;font-weight:700;padding:6px 0;min-height:44px;display:flex;align-items:center;gap:8px}
+#a2log{max-height:300px;overflow:auto;font:12.5px/1.5 var(--mono);background:var(--head);color:#d9d3c8;border-radius:4px;padding:10px}
+#a2log .l{padding:3px 0;border-bottom:1px solid #ffffff14;overflow-wrap:anywhere}
+#a2log .l.out{color:#f3a08f}
+#drawer{width:min(620px,100vw);max-width:100vw;height:100%;max-height:100%;margin:0 0 0 auto;border:0;padding:0;background:var(--panel);color:var(--ink)}
+#drawer::backdrop{background:#0008}
+#drawer .in{padding:20px 22px 40px}
+#drawer .x{float:right}
+#drawer h2{font-size:32px;font-weight:800;margin:4px 0 6px;overflow-wrap:anywhere}
+.eyebrow{margin:0;color:var(--mute);font-size:14px}
+.stat{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-weight:500;background:none}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 18px;margin:0 0 6px;font-size:15px}
+.kv dt{color:var(--mute)}.kv dd{margin:0;font-variant-numeric:tabular-nums}
+.spark{min-height:160px}
+.fig{position:relative}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.spark .ax{stroke:var(--line)}.spark .ln{fill:none;stroke:var(--ink);stroke-width:2}.spark .area{fill:color-mix(in srgb,var(--ink) 8%,transparent)}.spark .pt{fill:var(--brick)}
+.spark text{font-size:13px;fill:var(--ink);paint-order:stroke;stroke:var(--panel);stroke-width:4px}.spark text.t{fill:var(--mute)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:16px 0}
+.inj{display:flex;align-items:center;gap:8px;font-size:14px}
+.inj select{min-height:44px;border:1px solid var(--ink);border-radius:4px;padding:6px;background:var(--panel);font-size:16px;max-width:240px}
+#log tr.k-fail .dot{background:var(--brick);transform:rotate(45deg)}
+#log tr.k-ok .dot{background:var(--ink)}
+#log tr.k-info .dot{background:transparent;border:2px solid var(--ink)}
+#log td:nth-child(2){white-space:nowrap}
+#log .dot{margin-right:8px}
+.real{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.real ol{padding-left:20px;margin:6px 0 12px;font-size:15px}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:4px;z-index:20;max-width:calc(100vw - 32px)}
+footer{color:var(--mute);font-size:13px}
+@media (max-width:900px){.lead,.two,.work,.real{grid-template-columns:minmax(0,1fr)}#board{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:600px){#p-form{flex-direction:column}#figs{grid-template-columns:repeat(2,minmax(0,1fr))}.fig-n:nth-child(2){border-right:0}.region{grid-template-columns:minmax(0,1fr);gap:6px}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.pills{margin-left:0}.nav a{padding:12px 10px}.top{position:static}table{font-size:13px}th,td{padding:6px 4px}.bar{width:50px}.a2-meter{grid-template-columns:minmax(0,1fr) auto}.a2-meter .a2-track{grid-column:1/-1;grid-row:2}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top band">
+  <div class="wrap">
+    <div class="mark"><svg viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="11" height="11" fill="#efebe4"/><rect x="14" y="1" width="11" height="11" fill="#c8371e"/><rect x="1" y="14" width="11" height="11" fill="none" stroke="#efebe4" stroke-width="2"/><rect x="14" y="14" width="11" height="11" fill="#efebe4"/></svg>Meridian</div>
+    <nav class="nav" aria-label="Sections"><a href="#estate">Estate</a><a href="#provision">Provision</a><a href="#troubleshoot">Troubleshoot</a><a href="#activity">Activity</a></nav>
+    <div class="pills"><span class="pill" id="agent-pill">Local planner</span><span class="pill" id="store-pill">Loading</span></div>
+  </div>
+</header>
+
+<main>
+<section id="v-estate">
+  <div class="band"><div class="wrap">
+    <div class="lead">
+      <div><h1 id="headline">Loading the estate</h1><p id="subline"></p></div>
+      <div id="figs"></div>
+    </div>
+    <div id="empty" hidden><h2>No resources stored yet</h2><p class="muted">Load the sample estate (14 resources, 5 open incidents) or provision your first resource.</p><button class="btn primary" id="seed">Load sample estate</button></div>
+    <div id="board"></div>
+  </div></div>
+  <div class="band" style="padding-top:0"><div class="wrap two">
+    <section class="panel"><h2>Service levels</h2><p class="sub">Production services against their availability objective, 28 days.</p>
+      <div class="scroll"><table id="slo"><thead><tr><th>Service</th><th>Cloud</th><th class="num">Target</th><th class="num">Actual</th><th>Error budget</th><th class="num">p95</th></tr></thead><tbody></tbody></table></div>
+    </section>
+    <section class="panel"><h2>Where the money goes</h2><p class="sub">Monthly run-rate by service type, both clouds.</p><div id="costs"></div></section>
+  </div></div>
+</section>
+
+<section id="v-provision" hidden>
+  <div class="band"><div class="wrap work">
+    <div>
+      <h1>Provision</h1>
+      <p class="intro">Describe what you need. The agent answers with an A2UI plan you can edit, then the pipeline creates it after you press Provision.</p>
+      <label class="mode"><input type="checkbox" id="mode-live" checked> Live agent (Claude designs each plan; uses your Claude account)</label>
+      <div id="presets">
+        <button type="button">Staging GKE cluster with 3 nodes in us-central1</button>
+        <button type="button">Production Azure SQL database for reporting in westeurope</button>
+        <button type="button">Cheap dev VM on Azure in eastus</button>
+        <button type="button">Bucket for static assets on Google Cloud in Europe</button>
+        <button type="button">AKS cluster with 4 nodes in westus2</button>
+      </div>
+      <div id="chat" aria-live="polite"></div>
+      <form id="p-form"><textarea id="p-input" aria-label="Describe the infrastructure you need" placeholder="e.g. A Cloud Run API in Mumbai that stays warm"></textarea><button class="btn primary" id="p-send">Plan</button></form>
+    </div>
+    <div class="panel">
+      <div class="busy" id="p-busy" hidden><span>Claude is designing the interface</span><button class="btn ghost" id="p-stop" type="button">Stop</button></div>
+      <div id="p-surface"></div>
+      <div class="stagebox" id="pipe" hidden><h3>Provisioning pipeline</h3><ol class="stages"></ol></div>
+      <div id="p-cli" hidden><h3>Same change with the cloud CLI</h3><div class="codebox"><button class="copy" data-copy>Copy</button><pre><code></code></pre></div></div>
+      <p class="muted" style="font-size:14px;margin:12px 0 0">Plans run against the sandbox estate on this page. Copy the command to create the real resource in your account.</p>
+    </div>
+  </div></div>
+</section>
+
+<section id="v-troubleshoot" hidden>
+  <div class="band"><div class="wrap work">
+    <div>
+      <h1>Troubleshoot</h1>
+      <p class="intro">Scripted runbooks: the same checks, outputs and fixes every time, rendered as A2UI. Pick an open incident.</p>
+      <section class="panel"><h2>Open incidents</h2><ul id="incidents"></ul></section>
+      <section class="panel" style="margin-top:18px"><h2>Runbook library</h2><ul id="library"></ul></section>
+    </div>
+    <div class="panel">
+      <ol id="steps"></ol>
+      <div class="empty-s" id="t-empty">Choose an incident on the left to start its runbook.</div>
+      <div class="busy" id="t-busy" hidden><span>Claude is reviewing the incident</span></div>
+      <div id="t-surface"></div>
+    </div>
+  </div></div>
+</section>
+
+<section id="v-activity" hidden>
+  <div class="band"><div class="wrap">
+    <section class="panel"><h2>Activity</h2><p class="sub">Every provision, fault, fix and decommission, newest first.</p>
+      <div class="scroll"><table id="log"><thead><tr><th>When</th><th>Type</th><th>What happened</th></tr></thead><tbody></tbody></table></div>
+    </section>
+    <h2 style="font-size:28px;margin:32px 0 6px">Put real data in your new accounts</h2>
+    <p class="muted" style="margin:0 0 16px;max-width:70ch">The console works on a sandbox copy. These scripts create a small, low-cost version of the same estate in your own Google Cloud project and Azure subscription, using free-tier sizes where they exist. Run them in Cloud Shell, and run the teardown at the end to stop charges.</p>
+    <div class="real">
+      <section class="panel"><h2>Google Cloud</h2><ol><li>Open Cloud Shell in the console.</li><li>Paste the script; set PROJECT_ID first.</li><li>Teardown: <code>bash seed-gcp.sh down</code></li></ol><div class="codebox"><button class="copy" data-copy>Copy</button><pre><code id="seed-gcp">Loading…</code></pre></div></section>
+      <section class="panel"><h2>Azure</h2><ol><li>Open Cloud Shell (Bash) in the portal.</li><li>Paste the script.</li><li>Teardown: <code>bash seed-azure.sh down</code></li></ol><div class="codebox"><button class="copy" data-copy>Copy</button><pre><code id="seed-az">Loading…</code></pre></div></section>
+    </div>
+    <p style="margin-top:20px"><button class="btn ghost" id="reset">Reset sample estate</button></p>
+  </div></div>
+</section>
+
+<div class="band" style="padding-top:0"><div class="wrap">
+  <details class="insp"><summary>A2UI message stream (<span id="a2count">0</span>)</summary><div id="a2log"></div></details>
+  <footer><p>Sample estate for a fictional retailer. Prices are approximate on-demand list prices. Agent messages follow the A2UI v0.8 protocol.</p></footer>
+</div></div>
+</main>
+
+<dialog id="drawer" aria-label="Resource details"><div class="in"><button class="btn ghost x" data-close>Close</button><div id="dr-body"></div></div></dialog>
+<div id="toast" role="status" hidden></div>
+
+<script src="js/a2ui.js"></script>
+<script src="js/cloud.js"></script>
+<script src="js/runbooks.js"></script>
+<script src="js/agent.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
