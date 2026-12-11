@@ -56,9 +56,9 @@ def parse(raw: Any) -> dict | None:
     return {"cloud": cloud, "id": tid}
 
 
-async def list_targets(live: bool) -> dict:
-    """Real projects and resource groups the server's credentials can see."""
-    opts = P.options()["live"]
+async def list_targets(allowed: dict[str, bool]) -> dict:
+    """Real projects and resource groups the signed-in account (or the server's credentials) can see."""
+    live, opts = any(allowed.values()), allowed
     out: list[dict] = []
     errors: dict[str, str] = {}
     if live and opts["gcp"]:

@@ -115,7 +115,20 @@ Live mode makes the real API calls. Everything it does is free:
 | A service account with no keys and no roles | A user-assigned managed identity with no role assignments |
 | A VPC only if billing is linked (the VPC itself is free). Otherwise the step is skipped. | An optional VNet and subnet |
 
-Live mode only switches on when the API has **both** cloud credentials **and** `MERIDIAN_OPERATOR_TOKEN`, and the passcode is typed into the page. Without that, anyone who finds your public site could create projects in your accounts. Set all of these as environment variables on the API: in `api/.env` locally, or in the Vercel project settings. Never put them in the repo or in chat.
+### Live with your own sign-in (recommended)
+
+Choosing **Live** opens a Google or Microsoft sign-in window. The run then uses the signed-in person's own account and permissions, so nobody can act in your clouds without your password. The access token lasts about an hour, is kept only in an encrypted, httpOnly cookie in that browser (never on the server), and **Sign out of Google / Microsoft** removes it. Set these on the **web** project (`web/.env.local` locally, or Vercel settings):
+
+| Setting | Where to get it |
+|---|---|
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Google Cloud console → APIs & Services → **OAuth consent screen**: External, Testing, add yourself as a test user. Then **Credentials → Create credentials → OAuth client ID → Web application**, with redirect URIs `http://localhost:3000/auth/cloud/gcp/callback` and `https://<your-site>/auth/cloud/gcp/callback`. Enable the Cloud Resource Manager API in that project. |
+| `AZURE_OAUTH_CLIENT_ID`, `AZURE_OAUTH_CLIENT_SECRET`, `AZURE_OAUTH_TENANT` | Azure portal → Microsoft Entra ID → **App registrations → New registration**, platform **Web**, redirect URIs `http://localhost:3000/auth/cloud/azure/callback` and `https://<your-site>/auth/cloud/azure/callback`. **API permissions → Add → Azure Service Management → user_impersonation**. **Certificates & secrets → New client secret**. `AZURE_OAUTH_TENANT` is your Directory (tenant) ID; it is required for personal Microsoft accounts. |
+
+While the Google app is in "Testing", Google shows an "unverified app" warning and only the test users you list can sign in. That is fine for a demo.
+
+### Live with the server's own credentials
+
+The older route: live mode also switches on when the API has **both** cloud credentials **and** `MERIDIAN_OPERATOR_TOKEN`, and the passcode is typed into the page. Without that, anyone who finds your public site could create projects in your accounts. Set all of these as environment variables on the API: in `api/.env` locally, or in the Vercel project settings. Never put them in the repo or in chat.
 
 ```bash
 # Passcode: any long random string

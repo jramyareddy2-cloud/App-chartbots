@@ -101,8 +101,12 @@ export interface ProjectOptions {
   apis: Record<Cloud, ProjectApi[]>;
   regions: Record<Cloud, string[]>;
   live: Record<Cloud, boolean>;
+  connected: Record<Cloud, boolean>;
+  server_live: Record<Cloud, boolean>;
   gcp_parent: string | null;
 }
+
+export interface CloudSignIn { configured: boolean; connected: boolean; who: string | null; exp: number | null; }
 
 export interface ProjectSpec {
   cloud: Cloud;

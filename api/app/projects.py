@@ -87,6 +87,16 @@ AZURE_PROVIDERS = [
 BILLING_APIS = {a["id"] for a in GCP_APIS if a["billing"]}
 
 
+# Per-request cloud tokens from a person's own sign-in (the website's "Live" popup).
+# The website keeps them in encrypted cookies and forwards them as headers; the API never stores them.
+import contextvars
+USER: contextvars.ContextVar[dict] = contextvars.ContextVar("cloud_user", default={})
+
+
+def user_token(cloud: str) -> str | None:
+    return USER.get().get(cloud) or None
+
+
 def _gcp_creds_present() -> bool:
     if os.getenv("GCP_CREDENTIALS_JSON"):
         return True
@@ -101,9 +111,11 @@ def options() -> dict:
         "apis": {"gcp": GCP_APIS, "azure": AZURE_PROVIDERS},
         "regions": {c: CLOUDS[c]["regions"] for c in ("gcp", "azure")},
         "live": {
-            "gcp": tok and _gcp_creds_present(),
-            "azure": tok and all(os.getenv(k) for k in ("AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET", "AZURE_SUBSCRIPTION_ID")),
+            "gcp": bool(user_token("gcp")) or (tok and _gcp_creds_present()),
+            "azure": bool(user_token("azure")) or (tok and server_azure()),
         },
+        "connected": {"gcp": bool(user_token("gcp")), "azure": bool(user_token("azure"))},
+        "server_live": {"gcp": tok and _gcp_creds_present(), "azure": tok and server_azure()},
         "gcp_parent": os.getenv("GCP_PARENT") or None,
     }
 
@@ -303,7 +315,13 @@ def _gcp_token_sync() -> tuple[str, str | None]:
     return _gcp_creds.token, getattr(_gcp_creds, "quota_project_id", None)
 
 
+def server_azure() -> bool:
+    return all(os.getenv(k) for k in ("AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET", "AZURE_SUBSCRIPTION_ID"))
+
+
 async def _gcp(method: str, url: str, body: Any = None) -> dict:
+    if user_token("gcp"):
+        return await _call(method, url, user_token("gcp"), body)
     token, quota = await asyncio.to_thread(_gcp_token_sync)
     return await _call(method, url, token, body, {"x-goog-user-project": quota} if quota else None)
 
@@ -312,6 +330,9 @@ _az_token: dict = {}
 
 
 async def _azure(method: str, path: str, body: Any = None, api: str = "2021-04-01") -> dict:
+    sep = "&" if "?" in path else "?"
+    if user_token("azure"):
+        return await _call(method, f"https://management.azure.com{path}{sep}api-version={api}", user_token("azure"), body)
     if _az_token.get("exp", 0) < time.time() + 60:
         async with httpx.AsyncClient(timeout=20) as c:
             r = await c.post(f'https://login.microsoftonline.com/{os.environ["AZURE_TENANT_ID"]}/oauth2/v2.0/token', data={
@@ -321,7 +342,6 @@ async def _azure(method: str, path: str, body: Any = None, api: str = "2021-04-0
             raise CloudError(r.status_code, "Azure sign-in failed: check AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_CLIENT_SECRET.")
         d = r.json()
         _az_token.update(token=d["access_token"], exp=time.time() + int(d.get("expires_in", 3000)))
-    sep = "&" if "?" in path else "?"
     return await _call(method, f"https://management.azure.com{path}{sep}api-version={api}", _az_token["token"], body)
 
 
@@ -741,7 +761,31 @@ async def _gcp_network(s, ctx):
 
 
 def _sub() -> str:
+    u = USER.get()
+    if u.get("azure"):
+        if not u.get("azure_sub"):
+            raise CloudError(400, "Your Microsoft account has no enabled Azure subscription.")
+        return u["azure_sub"]
     return os.environ["AZURE_SUBSCRIPTION_ID"]
+
+
+_subs: dict[str, str | None] = {}
+
+
+async def resolve_azure_sub() -> None:
+    """With a signed-in Microsoft account, use its first enabled subscription."""
+    u = USER.get()
+    tok = u.get("azure")
+    if not tok or u.get("azure_sub"):
+        return
+    key = tok[-32:]
+    if key not in _subs:
+        d = await _call("GET", "https://management.azure.com/subscriptions?api-version=2022-12-01", tok, None)
+        subs = [x for x in d.get("value", []) if x.get("state") == "Enabled"]
+        _subs[key] = subs[0]["subscriptionId"] if subs else None
+        if len(_subs) > 200:
+            _subs.clear()
+    USER.set({**u, "azure_sub": _subs.get(key)})
 
 
 async def _az_create(s, ctx):
@@ -831,6 +875,11 @@ async def delete(s: dict) -> str:
     from .store import store
     await store.event("info", msg)
     return msg
+
+
+def live_allowed(cloud: str, given: str | None) -> bool:
+    """A person's own cloud sign-in is enough. Without it, the server's credentials need the passcode."""
+    return bool(user_token(cloud)) or (check_token(given) and options()["server_live"][cloud])
 
 
 def check_token(given: str | None) -> bool:

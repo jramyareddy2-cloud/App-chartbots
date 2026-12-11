@@ -1,4 +1,4 @@
-import type { A2Message, Catalog, EstateEvent, Health, ProjectNode, ProjectOptions, ProjectReport, ProjectSpec, Resource, RunbookState, Spec, StepResult, Target, TargetInfo, TargetPlan, UserAction } from "./types";
+import type { A2Message, Catalog, Cloud, CloudSignIn, EstateEvent, Health, ProjectNode, ProjectOptions, ProjectReport, ProjectSpec, Resource, RunbookState, Spec, StepResult, Target, TargetInfo, TargetPlan, UserAction } from "./types";
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -43,6 +43,8 @@ export const api = {
   runbookAct: (state: RunbookState, action: UserAction | { name: string; context?: Record<string, unknown> }) =>
     post<{ state: RunbookState; messages: A2Message[]; error: string | null }>("/api/runbooks/act", { state, action }),
   projectOptions: () => call<ProjectOptions>("/api/projects/options"),
+  cloudStatus: () => call<Record<Cloud, CloudSignIn>>("/auth/cloud/status"),
+  cloudSignOut: (cloud: Cloud) => call<{ ok: boolean }>("/auth/cloud/status", { method: "POST", body: JSON.stringify({ cloud }), headers: { "content-type": "application/json" } }),
   projectTree: () => call<{ projects: ProjectNode[] }>("/api/projects/tree"),
   projectStep: (spec: ProjectSpec, step: string, ctx: Record<string, unknown>, mode: "dry" | "live", token?: string) =>
     call<StepResult>("/api/projects/step", {

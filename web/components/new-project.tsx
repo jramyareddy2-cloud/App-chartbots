@@ -16,7 +16,7 @@ import { useApp } from "@/components/app-provider";
 import { api } from "@/lib/api";
 import { CLOUD_LABEL } from "@/lib/estate";
 import { cn } from "@/lib/utils";
-import type { Cloud, ProjectNode, ProjectOptions, ProjectReport, ProjectSpec, StepResult, StepStatus } from "@/lib/types";
+import type { Cloud, CloudSignIn, ProjectNode, ProjectOptions, ProjectReport, ProjectSpec, StepResult, StepStatus } from "@/lib/types";
 
 const suffix = () => Math.random().toString(36).slice(2, 6);
 
@@ -149,6 +149,63 @@ export function NewProject() {
     api.projectOptions().then((o) => { setOpts(o); setSpec((s) => ({ ...s, apis: blank(s.cloud, o).apis })); }).catch(() => toast.error("The API is not reachable"));
   }, []);
 
+  // Live mode: the person signs in to the cloud in a popup; the site keeps the token in an encrypted cookie.
+  const [signin, setSignin] = React.useState<Record<Cloud, CloudSignIn> | null>(null);
+  const [signingIn, setSigningIn] = React.useState(false);
+  const loadSignin = React.useCallback(async () => {
+    const [st, o] = await Promise.all([api.cloudStatus().catch(() => null), api.projectOptions().catch(() => null)]);
+    if (st) setSignin(st);
+    if (o) setOpts(o);
+    return st;
+  }, []);
+  React.useEffect(() => { loadSignin(); }, [loadSignin]);
+  React.useEffect(() => {
+    // The sign-in window reports back over a same-site channel (window.opener is cut by the providers'
+    // Cross-Origin-Opener-Policy). Storage events and window focus are fallbacks.
+    let last = 0;
+    function handle(d: { type?: string; ok?: boolean; message?: string; at?: number } | null) {
+      if (!d || d.type !== "rca-cloud-signin") return;
+      const at = d.at || Date.now();
+      if (last && at - last < 3000) return; // the same result can arrive on more than one channel
+      last = at;
+      setSigningIn(false);
+      if (d.ok) loadSignin().then(() => { setMode("live"); toast.success(d.message); });
+      else toast.error(d.message);
+    }
+    let ch: BroadcastChannel | null = null;
+    try { ch = new BroadcastChannel("rca-cloud-signin"); ch.onmessage = (e) => handle({ ...e.data, at: Date.now() }); } catch { /* older browsers */ }
+    const onMsg = (e: MessageEvent) => { if (e.origin === window.location.origin) handle({ ...e.data, at: Date.now() }); };
+    const onStorage = (e: StorageEvent) => { if (e.key === "rca-cloud-signin" && e.newValue) { try { handle(JSON.parse(e.newValue)); } catch { /* ignore */ } } };
+    const onFocus = () => { loadSignin(); };
+    window.addEventListener("message", onMsg);
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", onFocus);
+    return () => { ch?.close(); window.removeEventListener("message", onMsg); window.removeEventListener("storage", onStorage); window.removeEventListener("focus", onFocus); };
+  }, [loadSignin]);
+  const cloudName = spec.cloud === "gcp" ? "Google Cloud" : "Microsoft Azure";
+  const me = signin?.[spec.cloud];
+  const connected = !!me?.connected;
+  const needPasscode = mode === "live" && !connected;
+  function chooseLive() {
+    if (connected) return setMode("live");
+    if (me?.configured) {
+      const w = window.open(`/auth/cloud/${spec.cloud}/start`, "rca-cloud-signin", "popup,width=520,height=700");
+      if (!w) return toast.error("Your browser blocked the sign-in window. Allow pop-ups for this site and try again.");
+      setSigningIn(true);
+      // w.closed can't be trusted once the provider cuts the link, so just stop waiting after a while.
+      window.setTimeout(() => setSigningIn(false), 5 * 60_000);
+      return;
+    }
+    if (opts?.server_live[spec.cloud]) return setMode("live");
+    toast.error(`${cloudName} sign-in isn't set up on this site yet. Ask the site owner to add its OAuth client.`);
+  }
+  async function signOutCloud() {
+    await api.cloudSignOut(spec.cloud).catch(() => null);
+    setMode("dry");
+    await loadSignin();
+    toast(`Signed out of ${cloudName}.`);
+  }
+
   const set = <K extends keyof ProjectSpec>(k: K, v: ProjectSpec[K]) => { setSpec((s) => ({ ...s, [k]: v })); setTouched((t) => new Set(t).add(k)); };
   const switchCloud = (c: Cloud) => {
     setSpec((s) => ({ ...blank(c, opts), org: s.org, env: s.env, app: s.app, owner: s.owner }));
@@ -168,7 +225,6 @@ export function NewProject() {
     }));
     setTouched((t) => new Set([...t, "project_id", "display_name", "identity"]));
   }
-  const liveReady = !!opts?.live[spec.cloud];
   const catalog = opts?.apis[spec.cloud] ?? [];
   const toggleApi = (id: string) => set("apis", spec.apis.includes(id) ? spec.apis.filter((a) => a !== id) : [...spec.apis, id]);
 
@@ -178,7 +234,7 @@ export function NewProject() {
       setTried(true);
       return toast.error(`Fill in ${Object.keys(errs).length} more field${Object.keys(errs).length > 1 ? "s" : ""} first.`);
     }
-    if (mode === "live" && !token) return toast.error("Enter the operator passcode for live mode.");
+    if (mode === "live" && !connected && !token) return toast.error(`Sign in to ${cloudName} first: choose Live.`);
     const steps = opts.steps[spec.cloud];
     const list: Row[] = steps.map((s) => ({ id: s.id, label: s.label, status: "wait" }));
     setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
@@ -448,14 +504,22 @@ export function NewProject() {
                     <p className="text-xs text-muted-foreground">Nothing is applied: no Terraform apply, no VMs, no GKE or AKS.</p>
                   </div>
                   <div className="space-y-3">
-            <Field label="Mode" hint={liveReady ? "Live makes real API calls in your account." : "Live mode is off: the server has no credentials for this cloud. See the README to turn it on."}>
-              <div className="flex gap-2">
+            <Field label="Mode" hint={connected ? `Live makes real API calls in ${cloudName} as ${me?.who}.` : `Live opens a ${cloudName} sign-in window. The run then uses your own account.`}>
+              <div className="flex flex-wrap gap-2">
                 <Chip on={mode === "dry"} onClick={() => setMode("dry")} disabled={running}>Dry run</Chip>
-                <Chip on={mode === "live"} onClick={() => setMode("live")} disabled={running || !liveReady}>Live</Chip>
+                <Chip on={mode === "live"} onClick={chooseLive} disabled={running}>
+                  {signingIn ? "Waiting for sign-in… (click to reopen)" : connected ? "Live" : `Live · sign in to ${spec.cloud === "gcp" ? "Google" : "Microsoft"}`}
+                </Chip>
               </div>
             </Field>
-            {mode === "live" && (
-              <Field label="Operator passcode" htmlFor="tok">
+            {connected && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm">
+                <span><span className="font-medium">Signed in to {cloudName}</span> as {me?.who}</span>
+                <Button type="button" size="sm" variant="ghost" onClick={signOutCloud} disabled={running}>Sign out of {spec.cloud === "gcp" ? "Google" : "Microsoft"}</Button>
+              </div>
+            )}
+            {needPasscode && (
+              <Field label="Operator passcode" htmlFor="tok" hint="Live with the server's own credentials needs the passcode.">
                 <Input id="tok" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} disabled={running} />
               </Field>
             )}

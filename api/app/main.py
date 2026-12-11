@@ -39,6 +39,10 @@ async def require_site_key(request, call_next):
         got = request.headers.get("x-rca-key", "")
         if not hmac.compare_digest(got.encode(), want.encode()):
             return JSONResponse({"detail": "Not authorized."}, status_code=401)
+    # Cloud tokens from the person's own sign-in, forwarded by the website. Only trusted when the
+    # site key matched (or no key is configured, as in local development).
+    projects.USER.set({"gcp": request.headers.get("x-cloud-gcp") or None,
+                       "azure": request.headers.get("x-cloud-azure") or None})
     return await call_next(request)
 
 
@@ -233,9 +237,16 @@ def _spec(raw: dict) -> dict:
         raise HTTPException(422, str(e))
 
 
-def _live_ok(cloud: str, token: str | None) -> None:
-    if not projects.options()["live"][cloud]:
-        raise HTTPException(403, "Live mode is not set up on this server. Use a dry run, or see the README to add credentials.")
+async def _live_ok(cloud: str, token: str | None) -> None:
+    if projects.user_token(cloud):
+        if cloud == "azure":
+            try:
+                await projects.resolve_azure_sub()
+            except projects.CloudError as e:
+                raise HTTPException(401, f"Your Microsoft sign-in did not work ({e}). Sign in again.")
+        return
+    if not projects.options()["server_live"][cloud]:
+        raise HTTPException(403, "Sign in to this cloud first: choose Live and complete the sign-in window.")
     if not projects.check_token(token):
         raise HTTPException(401, "Wrong operator passcode.")
 
@@ -263,7 +274,7 @@ async def project_step(body: ProjectStep, x_operator_token: str | None = Header(
         raise HTTPException(400, "Unknown step")
     live = body.mode == "live"
     if live:
-        _live_ok(s["cloud"], x_operator_token)
+        await _live_ok(s["cloud"], x_operator_token)
     return await projects.run_step(s, body.step, body.ctx, live)
 
 
@@ -283,7 +294,7 @@ async def project_report(body: ProjectReport) -> dict:
 @app.post("/api/projects/delete")
 async def project_delete(body: ProjectReport, x_operator_token: str | None = Header(default=None)) -> dict:
     s = _spec(body.spec)
-    _live_ok(s["cloud"], x_operator_token)
+    await _live_ok(s["cloud"], x_operator_token)
     try:
         msg = await projects.delete(s)
         await store.remove_project(s["cloud"], s["project_id"])
@@ -305,7 +316,13 @@ async def list_targets(x_operator_token: str | None = Header(default=None)) -> d
     ok = projects.check_token(x_operator_token)
     if x_operator_token and not ok:
         raise HTTPException(401, "Wrong operator passcode.")
-    return {**await targets.list_targets(ok), "authorized": ok}
+    allowed = {c: projects.live_allowed(c, x_operator_token) for c in ("gcp", "azure")}
+    if projects.user_token("azure"):
+        try:
+            await projects.resolve_azure_sub()
+        except projects.CloudError:
+            allowed["azure"] = False
+    return {**await targets.list_targets(allowed), "authorized": any(allowed.values())}
 
 
 @app.post("/api/targets/plan")
@@ -314,7 +331,12 @@ async def target_plan(body: TargetPlan, x_operator_token: str | None = Header(de
     t = _target(body.target)
     if not t:
         raise HTTPException(422, "Pick a real project or resource group.")
-    live = projects.check_token(x_operator_token) and projects.options()["live"][t["cloud"]]
+    live = projects.live_allowed(t["cloud"], x_operator_token)
+    if live and t["cloud"] == "azure" and projects.user_token("azure"):
+        try:
+            await projects.resolve_azure_sub()
+        except projects.CloudError:
+            live = False
     try:
         out = await targets.plan(body.spec, t, live)
     except targets.TargetError as e:
