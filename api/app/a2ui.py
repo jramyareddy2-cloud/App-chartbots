@@ -1,4 +1,4 @@
-"""A2UI v0.8 message builders (standard catalog + Meridian's Code, Badge, Meter)."""
+"""A2UI v0.8 message builders (standard catalog + R-Cloud-AI's Code, Badge, Meter)."""
 from __future__ import annotations
 
 from typing import Any
@@ -91,25 +91,29 @@ def begin(sid: str, root: str = "root") -> dict:
     return {"beginRendering": {"surfaceId": sid, "root": root}}
 
 
-def estimate(spec: dict, resources: list[dict]) -> dict:
+def estimate(spec: dict, resources: list[dict], target: dict | None = None) -> dict:
     s = normalize(spec)
     k = KINDS.get(s["cloud"], {}).get(s["kind"])
     if not k or s["size"] not in k["sizes"]:
         return {"est": "Pick a size", "quota": "", "tone": "info"}
+    if target:
+        return {"est": f"About ${cost(s):,} a month if applied", "quota": f'Plan only for {target["id"]}: nothing is created', "tone": "info"}
     q = quota_use(resources, s["cloud"], s["region"], vcpu(s))
     tone = "bad" if q["after"] > q["limit"] else "warn" if q["after"] > q["limit"] * 0.8 else "ok"
     quota = f'{q["after"]} of {q["limit"]} vCPU in {s["region"]} after this' if vcpu(s) else "No vCPU quota used"
     return {"est": f"About ${cost(s):,} a month", "quota": quota, "tone": tone}
 
 
-def plan_surface(spec: dict, why: str, suggestions: list[str], resources: list[dict], sid: str = "provision") -> list[dict]:
+def plan_surface(spec: dict, why: str, suggestions: list[str], resources: list[dict], sid: str = "provision",
+                 target: dict | None = None) -> list[dict]:
     """The editable provisioning plan: fields bound to /spec, Provision and Discard buttons."""
     s = normalize(spec)
     k = KINDS[s["cloud"]][s["kind"]]
-    e = estimate(s, resources)
+    e = estimate(s, resources, target)
+    where = f' in {target["id"]}' if target else ''
     comps: list = [
         icon("ic", {"vm": "server", "k8s": "network", "sql": "database", "storage": "storage", "serverless": "bolt", "network": "network"}[s["kind"]]),
-        text("title", f'{k["label"]} on {CLOUDS[s["cloud"]]["label"]}', "h3"), row("head", ["ic", "title"]),
+        text("title", f'{k["label"]} on {CLOUDS[s["cloud"]]["label"]}{where}', "h3"), row("head", ["ic", "title"]),
         text("why", {"path": "/why"}, "caption"),
         field("f_name", "Name", "/spec/name"),
         choice("f_region", "Region", "/spec/region", [(r, r) for r in CLOUDS[s["cloud"]]["regions"]]),
@@ -126,7 +130,7 @@ def plan_surface(spec: dict, why: str, suggestions: list[str], resources: list[d
               {"id": "b_est", "component": {"Badge": {"text": {"path": "/est"}, "tone": {"literalString": "info"}}}},
               {"id": "b_quota", "component": {"Badge": {"text": {"path": "/quota"}, "tone": {"path": "/tone"}}}},
               row("badges", ["b_est", "b_quota"]),
-              button("go", "Provision", "provision", {"spec": {"path": "/spec"}}, primary=True),
+              button("go", "Write Terraform" if target else "Provision", "provision", {"spec": {"path": "/spec"}}, primary=True),
               button("cancel", "Discard plan", "cancel")]
     btns = ["go", "cancel"]
     for i, q in enumerate(suggestions[:3]):

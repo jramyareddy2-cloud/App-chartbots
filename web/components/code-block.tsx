@@ -17,10 +17,10 @@ export function CodeBlock({ code, className }: { code: string; className?: strin
   return (
     <div className={"relative " + (className ?? "")}>
       <Button size="sm" variant="ghost" onClick={copy}
-        className="absolute top-2 right-2 border border-white/25 bg-white/10 text-[#efebe4] hover:bg-white/20 hover:text-white">
+        className="absolute top-2 right-2 border border-white/25 bg-white/10 text-slate-100 hover:bg-white/20 hover:text-white">
         {label}
       </Button>
-      <pre className="overflow-x-auto rounded-md bg-ink p-4 pr-24 font-mono text-[13px] leading-relaxed whitespace-pre text-[#e9e4da]"><code>{code}</code></pre>
+      <pre className="overflow-x-auto rounded-md bg-ink p-4 pr-24 font-mono text-[13px] leading-relaxed whitespace-pre text-slate-200"><code>{code}</code></pre>
     </div>
   );
 }

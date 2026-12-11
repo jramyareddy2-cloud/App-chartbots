@@ -87,3 +87,101 @@ export interface RunbookState {
   started: number;
   log: { ts: number; text: string }[];
 }
+
+export interface ProjectApi {
+  id: string;
+  label: string;
+  default: boolean;
+  billing: boolean;
+  required?: boolean;
+}
+
+export interface ProjectOptions {
+  steps: Record<Cloud, { id: string; label: string }[]>;
+  apis: Record<Cloud, ProjectApi[]>;
+  regions: Record<Cloud, string[]>;
+  live: Record<Cloud, boolean>;
+  gcp_parent: string | null;
+}
+
+export interface ProjectSpec {
+  cloud: Cloud;
+  project_id: string;
+  display_name: string;
+  region: string;
+  apis: string[];
+  identity: string;
+  network: boolean;
+  cidr: string;
+  env: string;
+  owner: string;
+  org: string;
+  app: string;
+  org_id: string;
+}
+
+export interface ProjectNode {
+  cloud: Cloud;
+  org: string;
+  env: string;
+  app: string;
+  project_id: string;
+  name: string;
+  region: string;
+  mode: "live" | "dry" | "sample" | "preview";
+  ts: number;
+}
+
+export type StepStatus = "wait" | "run" | "pending" | "done" | "warn" | "failed" | "skipped";
+
+export interface StepResult {
+  status: StepStatus;
+  summary: string;
+  details: [string, string][];
+  ctx: Record<string, unknown>;
+  commands?: string;
+  rest?: string;
+  terraform?: string;
+  cost?: { items: { item: string; monthly: number; note: string }[]; total: number; later: string[]; basis: string };
+}
+
+export interface ProjectReport {
+  report: A2Message[];
+  remediation: A2Message[];
+  passes: number;
+  warns: number;
+  by: "claude" | "rules";
+  note: string | null;
+}
+
+/** Where "Add a resource" plans: null is the sample estate. */
+export interface Target {
+  cloud: Cloud;
+  id: string;
+}
+
+export interface TargetInfo extends Target {
+  label: string;
+  detail: string;
+  managed: boolean;
+}
+
+export interface TargetCheck {
+  label: string;
+  status: "pass" | "fail" | "unknown";
+  detail: string;
+  fix: string;
+}
+
+export interface TargetPlan {
+  target: Target;
+  spec: Spec;
+  live: boolean;
+  checks: TargetCheck[];
+  ready: boolean;
+  blockers: number;
+  monthly: number;
+  cli: string;
+  terraform: string;
+  stop: string;
+}

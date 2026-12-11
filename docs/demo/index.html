@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>R-Cloud-AI demo walkthrough</title>
+<meta name="claude:search" content="A screenshot walkthrough of R-Cloud-AI, a cloud console for Google Cloud and Azure built with Next.js, A2UI, Claude, Google ADK and LangGraph. It follows provisioning a zero-cost project, planning a resource with Claude, a quota failure, and a scripted troubleshooting runbook, then lists the test results. Laid out like an illustrated lab report with large figures and short notes beside them.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm lab report of a test run: what was shown, what passed, what wasn't tried.
+   IDEA: a scientific plate: each screen is a numbered figure with a short note beside it.
+   PICTURE: the real app screenshots, large, framed like plates; the estate board leads.
+   COLOUR and TYPE: white ground, ink #10131a, carmine for failures and STOP, prussian for links and passes; Literata.
+   LAYOUT: title and result counts, then the lead figure; chapters of figure + narrow note; results table last. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e6e8ee);--mute:light-dark(#5a6070,#9aa1b2);--line:light-dark(#dfe2e8,#262b36);--plate:light-dark(#f4f5f7,#171b23);--red:light-dark(#c1121f,#ff5a63);--blue:light-dark(#0b4f8a,#6fb3f0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Literata,Georgia,serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.6vw,50px);line-height:1.05;font-weight:600;text-wrap:balance;margin:0 0 14px;max-width:22ch}
+h2{font-size:clamp(26px,3vw,34px);line-height:1.1;font-weight:600;margin:0 0 6px;text-wrap:balance}
+h3{font-size:19px;line-height:1.3;margin:0 0 6px;font-weight:600}
+p{margin:0 0 12px;max-width:68ch}
+.lede{color:var(--mute);font-size:18px}
+a{color:var(--blue)}
+.tally{display:flex;flex-wrap:wrap;gap:28px;margin:22px 0 26px}
+.tally div{border-top:3px solid var(--ink);padding-top:6px;min-width:120px}
+.tally b{display:block;font-size:clamp(30px,4vw,42px);line-height:1.05;font-weight:600}
+.tally span{color:var(--mute);font-size:14px}
+.tally .bad{border-color:var(--red)}.tally .bad b{color:var(--red)}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-block:1px solid var(--line)}
+.nav .scroll{display:flex;gap:22px;max-width:1240px;margin:0 auto;padding:12px max(5vw,16px);white-space:nowrap}
+.nav a{text-decoration:none;font-size:15px;color:var(--ink)}.nav a:hover,.nav a:focus-visible{color:var(--blue);text-decoration:underline}
+.lead{margin:0;border:1px solid var(--line);background:var(--plate);padding:clamp(8px,1.4vw,16px)}
+.lead img{display:block;width:100%;height:auto;border:1px solid var(--line)}
+figcaption{font-size:14px;color:var(--mute);margin-top:8px}
+.chap{border-top:1px solid var(--line)}
+.chap>.wrap>p{color:var(--mute)}
+.plate{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:clamp(18px,3vw,40px);align-items:start;margin-top:34px}
+.frame{border:1px solid var(--line);background:var(--plate);padding:10px;max-height:640px;overflow:auto}
+.frame img{display:block;width:100%;height:auto;border:1px solid var(--line)}
+.frame.narrow img{max-width:520px;margin:0 auto}
+.note{position:sticky;top:64px;border-left:2px solid var(--ink);padding-left:16px}
+.note .n{font-size:14px;color:var(--mute);display:block;margin-bottom:2px}
+.tag{display:inline-block;font-size:13px;padding:1px 8px;border:1px solid currentColor;border-radius:2px;margin:2px 6px 6px 0}
+.live{color:var(--blue)}.script{color:var(--ink)}.stop{color:var(--red)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;border-bottom:2px solid var(--ink)}
+td.r{white-space:nowrap;font-weight:600}.ok{color:var(--blue)}.no{color:var(--red)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:clamp(20px,3vw,44px);margin-top:26px}
+ul{padding-left:20px;margin:0}li{margin-bottom:8px}
+footer{color:var(--mute);font-size:14px}
+pre,.scroll{overflow-x:auto}.scroll a{flex:none}html{scroll-padding-top:72px}
+@media(max-width:860px){.plate{grid-template-columns:minmax(0,1fr)}.note{position:static}.frame{max-height:560px}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:no-preference){.frame img{transition:opacity .4s}.frame img[data-wait]{opacity:0}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body>
+
+<header class="band"><div class="wrap">
+  <h1>R-Cloud-AI provisions and troubleshoots Google Cloud and Azure from one console</h1>
+  <p class="lede">A walkthrough of a full test run on 11 December 2026, with Claude live. Provisioning is the live, AI-planned workflow; troubleshooting is the scripted, runbook-driven one. Every screen below is a real screenshot from that run.</p>
+  <div class="tally">
+    <div><b>21 of 22</b><span>browser checks passed</span></div>
+    <div><b>9 of 9</b><span>runbooks resolved their incident</span></div>
+    <div><b>$0.00</b><span>cost of a new project</span></div>
+    <div class="bad"><b>1</b><span>failed check (timing, see results)</span></div>
+  </div>
+  <figure class="lead">
+    <img src="01.png" width="1440" height="900" alt="R-Cloud-AI estate board: 14 resources on Google Cloud and Azure, 5 open incidents, monthly run-rate and error budgets">
+    <figcaption>Figure 1. The estate board: one view of both clouds, 14 sample resources and 5 open incidents.</figcaption>
+  </figure>
+</div></header>
+
+<nav class="nav" aria-label="Sections"><div class="scroll">
+  <a href="#estate">Estate</a><a href="#new-project">New project ($0)</a><a href="#add-resource">Add a resource</a><a href="#troubleshoot">Troubleshoot</a><a href="#results">Test results</a><a href="#not-tested">Not tested</a>
+</div></nav>
+
+<main id="chapters"></main>
+
+<section class="band chap" id="results"><div class="wrap">
+  <h2>Test results</h2>
+  <p class="chap-sub" style="color:var(--mute)">Run in headless Chrome against the local app, with Claude Opus 5.5 answering. A second pass called the API directly to run every runbook.</p>
+  <div class="two">
+    <div>
+      <h3>Browser walkthrough</h3>
+      <table class="stack"><thead><tr><th>Check</th><th>Result</th></tr></thead><tbody id="browser"></tbody></table>
+    </div>
+    <div>
+      <h3>API pass: every runbook</h3>
+      <table class="stack"><thead><tr><th>Runbook</th><th>Result</th></tr></thead><tbody id="api"></tbody></table>
+      <p style="margin-top:14px;color:var(--mute);font-size:15px">Each runbook was run with its first remediation choice. The other choices were not exercised.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band chap" id="not-tested"><div class="wrap two" style="margin-top:0">
+  <div>
+    <h2>What the failed check means</h2>
+    <p>"Disk-full runbook resolves too" failed because the test clicked ahead before the runbook's step finished. The very next check, that open incidents dropped to 4, passed, and the API pass resolved the same runbook cleanly.</p>
+    <h3>Bug found and fixed during the run</h3>
+    <p>Resetting the sample estate did not reset quota increases granted by the quota runbook, so a second run could not reproduce the quota failure. Reset now restores the original quotas.</p>
+  </div>
+  <div>
+    <h2>Not tested yet</h2>
+    <ul>
+      <li><b>Real cloud calls.</b> No Google Cloud or Azure credentials are set, so New project ran as a dry run and readiness checks showed "not checked".</li>
+      <li><b>Listing real projects</b> in the target picker, for the same reason.</li>
+      <li><b>Terraform validation.</b> Neither Terraform nor OpenTofu is installed on the test machine.</li>
+      <li><b>Hosting.</b> The app ran locally; the Vercel deploy has not been tried.</li>
+    </ul>
+  </div>
+</div></section>
+
+<footer class="band chap"><div class="wrap">R-Cloud-AI: Next.js 15, TypeScript, Tailwind, shadcn/ui, A2UI v0.8, Claude Opus 5.5 through Google ADK, LangGraph runbooks, FastAPI. All resources shown are sample data for a made-up retailer.</div></footer>
+
+<script>
+{
+const chapters=[
+ {id:"estate",title:"Estate",sub:"The starting point: what exists, how healthy it is, and what it costs.",shots:[1]},
+ {id:"new-project",title:"New project, always $0",sub:"Provision, first option. A blank Google Cloud project or Azure resource group, built step by step, ending at STOP. Shown here as a dry run.",shots:[2,3,4,5,6,7]},
+ {id:"add-resource",title:"Add a resource, planned by Claude",sub:"Provision, second option. Describe what you need; Claude answers with an editable A2UI plan. On the sample estate it deploys; on a real project it writes Terraform and stops.",shots:[8,9,10,11]},
+ {id:"troubleshoot",title:"Troubleshoot, scripted",sub:"Runbooks run the same checks in the same order, you choose the fix, and Claude can give a second opinion.",shots:[12,13,14,15,16,17]}
+];
+const S=[
+ ["02.png","Resource detail","Click any resource for its SLO, latency and CPU, the gcloud or az command and Terraform that define it, and fault injection for practice.",["script"],672,570],
+ ["03.png","Choose what to create","Provision starts with a choice: a new $0 project in your real cloud, or a resource planned by Claude.",[],1440,900],
+ ["04.png","Google Cloud: the steps","Create project, read details, enable APIs, a service account with no keys, optional VPC, Terraform, cost, SRE report, remediation plan. Then STOP. The VPC is skipped because it needs billing.",["script","stop"],660,1377],
+ ["05.png","SRE report","Each finding is Pass, Fix or Note, rendered from A2UI. The checks are scripted; Claude writes the summary at the top.",["script","live"],660,1077],
+ ["06.png","Remediation plan","Every fix with why it matters, its cost and the exact command. Nothing is applied.",["stop"],660,1128],
+ ["07.png","Cost estimate","Every action is free. The list below shows what would start charges.",[],660,404],
+ ["08.png","Azure: the same flow","Resource group, resource providers, a managed identity and a VNet, all free.",["script","stop"],660,1341],
+ ["10.png","Claude drafts the plan","Ask in plain English. Claude, through Google ADK, answers with an A2UI plan you can edit; cost and quota update as you change it.",["live"],1280,1255],
+ ["11.png","Provisioning pipeline","Six stages: validate, quota, plan, create, tag, health check. The resource then appears on the estate.",["live"],660,595],
+ ["12.png","Quota guardrail","Make the plan too big for the region and the pipeline stops at the quota check, opening an incident instead of half-creating something.",["live"],660,1184],
+ ["09.png","Add a resource to a real project","Pick a target project. Claude plans only on that cloud, and the button becomes Write Terraform: readiness checks, Terraform for that resource group, then STOP.",["live","stop"],1280,2104],
+ ["13.png","Incident list and runbook","Every open incident on the left. Each runbook is a LangGraph state machine.",["script"],1440,900],
+ ["14.png","Choose a fix","The runbook shows what it found, here vCPU headroom by region, and offers remediations. You choose; nothing happens on its own.",["script"],755,1177],
+ ["15.png","Ask Claude to look","A second opinion rendered as A2UI: likely cause, how sure it is, checks the runbook skipped, and how to stop it recurring.",["live"],755,788],
+ ["16.png","Resolved, with a postmortem draft","Verify closes the incident and drafts the postmortem: impact, timeline from the log, follow-ups.",["script"],755,1562],
+ ["17.png","Activity log","Every provision, failure, fix and plan, in order, with time to resolve.",[],1440,900],
+ ["18.png","On a phone","The same console on a 390-pixel screen.",[],780,1688]
+];
+const TAG={live:"Live: Claude",script:"Scripted",stop:"Stops, applies nothing"};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let fig=1;
+document.getElementById("chapters").innerHTML=chapters.map(c=>`<section class="band chap" id="${c.id}"><div class="wrap"><h2>${esc(c.title)}</h2><p>${esc(c.sub)}</p>${c.shots.map(i=>{const [f,t,cap,tags,w,h]=S[i-1];fig++;return `<div class="plate"><div class="frame${w<900?" narrow":""}"><img src="${f}" width="${w}" height="${h}" loading="lazy" alt="${esc(t)}"></div><div class="note"><span class="n">Figure ${fig}</span><h3>${esc(t)}</h3>${tags.map(k=>`<span class="tag ${k}">${TAG[k]}</span>`).join("")}<p>${esc(cap)}</p></div></div>`}).join("")}</div></section>`).join("");
+
+const browser=[
+ ["Estate loads 14 resources across both clouds",1],["Header shows Claude live",1],["Resource detail opens with metrics, CLI and Terraform",1],
+ ["New project (Google Cloud): 9 steps run, ends at STOP",1],["New project (Google Cloud): VPC skipped without billing",1],["New project (Google Cloud): cost is $0.00",1],
+ ["Remediation plan says not applied",1],["Terraform marked not applied",1],["New project (Azure): resource group, providers, identity, VNet",1],
+ ["Claude plans for the chosen Azure resource group",1],["Write Terraform shows readiness and STOP",1],["Claude drafts an editable A2UI plan",1],
+ ["Pipeline deploys to the sample estate",1],["Over-quota plan fails at the quota stage",1],["Runbook reaches the choose-a-fix step",1],
+ ["Claude second opinion appears",1],["Runbook resolves the incident with a postmortem",1],["Disk-full runbook resolves too",0],
+ ["Incident count drops to 4",1],["Activity logs every change (15 rows)",1],["Phone layout has no sideways scroll",1],["No browser errors",1]
+];
+const api=[
+ ["Boot disk almost full",1],["Pods in CrashLoopBackOff",1],["Database connections exhausted",1],["Slow cold starts",1],["SSH blocked by network rules",1],
+ ["Node NotReady",1],["HTTP 502 after deploy",1],["Writes denied (403)",1],["Regional vCPU quota exceeded",1],
+ ["Provision within quota succeeds",1],["Over-quota provision fails at the quota check",1],["Decommission a resource",1]
+];
+const rows=a=>a.map(([n,ok])=>`<tr><td>${esc(n)}</td><td class="r ${ok?"ok":"no"}">${ok?"Pass":"Fail"}</td></tr>`).join("");
+document.getElementById("browser").innerHTML=rows(browser);
+document.getElementById("api").innerHTML=rows(api);
+}
+</script>
+</body>
+</html>

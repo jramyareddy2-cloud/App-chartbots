@@ -22,7 +22,7 @@ from . import a2ui as A
 from .catalog import CLOUDS, QUOTA, catalog_json, cost, normalize, quota_use, validate, vcpu
 
 MODEL = os.getenv("MERIDIAN_MODEL", "claude-opus-5-5")
-APP = "meridian"
+APP = "r-cloud-ai"
 
 
 class AgentError(Exception):
@@ -46,11 +46,11 @@ Components: Column/Row {children:{explicitList:[ids]}}; Card {child}; Divider {}
 Suggestion buttons use action {"name":"ask","context":[{"key":"question","value":{"literalString":"<follow-up request>"}}]}."""
 
 
-def _instruction(resources: list[dict]) -> str:
+def _instruction(resources: list[dict], target: dict | None = None) -> str:
     rows = "\n".join(f'{r["cloud"]} | {r["kind"]} | {r["name"]} | {r["region"]} | {r["size"]} | {r["count"]} | {r["env"]} | {r["status"]}'
                      for r in resources)
     quota = "; ".join(f"{c} {g}: {quota_use(resources, c, g)['used']}/{lim}" for c in QUOTA for g, lim in QUOTA[c].items())
-    return f"""You are Meridian, the provisioning agent in a cloud operations console for Google Cloud and Azure. The user sees only the UI you produce.
+    return f"""You are R-Cloud-AI, the provisioning agent in a cloud operations console for Google Cloud and Azure. The user sees only the UI you produce.
 
 For a provisioning request:
 1. Choose cloud, kind (vm|k8s|sql|storage|serverless|network), name, region, size, count and env from the catalog that fit the stated purpose. Prefer the cheaper option when unsure; if no cloud is named, pick the better fit.
@@ -72,7 +72,18 @@ Catalog (sizes are [vCPU per unit, USD per month per unit]; total = price x coun
 Current estate (cloud | kind | name | region | size | count | env | status):
 {rows}
 
-Regional vCPU used/limit: {quota}"""
+Regional vCPU used/limit: {quota}""" + (_target_note(target) if target else "")
+
+
+def _target_note(t: dict) -> str:
+    cloud = "Google Cloud" if t["cloud"] == "gcp" else "Azure"
+    scope = "project" if t["cloud"] == "gcp" else "resource group"
+    return f"""
+
+TARGET: the user is planning for their REAL {cloud} {scope} "{t["id"]}", not the sample estate above.
+- Only plan resources on {t["cloud"]}; show_plan rejects any other cloud. If they ask for the other cloud, say this target is {cloud} and suggest switching target.
+- The sample estate's names and vCPU quota do not apply here.
+- Nothing is created: the plan's button is labelled "Write Terraform" (not Provision); it writes Terraform and readiness checks, then stops. Say "press Write Terraform" in your sentence. Prefer the smallest size that fits; real money is involved if they apply it."""
 
 
 def _history_text(history: list[dict]) -> str:
@@ -120,7 +131,7 @@ async def _run(agent: LlmAgent, prompt: str) -> str:
     return final
 
 
-async def turn(message: str, history: list[dict], resources: list[dict]) -> dict:
+async def turn(message: str, history: list[dict], resources: list[dict], target: dict | None = None) -> dict:
     captured: dict[str, Any] = {}
 
     def show_plan(cloud: str, kind: str, name: str, region: str, size: str, count: int, env: str,
@@ -142,16 +153,21 @@ async def turn(message: str, history: list[dict], resources: list[dict]) -> dict
           {"ok": true, "monthly_cost_usd": n, "quota": "..."} when shown, or {"ok": false, "errors": [...]} to fix.
         """
         s = normalize({"cloud": cloud, "kind": kind, "name": name, "region": region, "size": size, "count": count, "env": env})
-        errs = validate(s, resources)
-        need, q = vcpu(s), quota_use(resources, s["cloud"], s["region"], vcpu(s)) if s["cloud"] in CLOUDS else {"after": 0, "limit": 0, "used": 0}
-        if need and q["after"] > q["limit"]:
+        pool = [] if target else resources
+        errs = validate(s, pool)
+        if target and s["cloud"] != target["cloud"]:
+            errs.append(f'The target is a {target["cloud"]} project; plan on {target["cloud"]}.')
+        need, q = vcpu(s), quota_use(pool, s["cloud"], s["region"], vcpu(s)) if s["cloud"] in CLOUDS else {"after": 0, "limit": 0, "used": 0}
+        if not target and need and q["after"] > q["limit"]:
             errs.append(f'{s["region"]} has {q["limit"] - q["used"]} vCPU free but this needs {need}; choose another region or a smaller size.')
         if errs:
             return {"ok": False, "errors": errs}
-        captured["messages"] = A.plan_surface(s, why, [str(x) for x in (suggestions or [])][:3], resources)
+        captured["messages"] = A.plan_surface(s, why, [str(x) for x in (suggestions or [])][:3], pool, target=target)
         return {"ok": True, "monthly_cost_usd": cost(s), "quota": f'{q["after"]} of {q["limit"]} vCPU in {s["region"]}'}
 
-    agent = LlmAgent(name="provisioner", model=_llm(), instruction=_instruction(resources), tools=[show_plan],
+    text = _instruction(resources, target)
+    # A callable instruction stops ADK from treating {braces} in the A2UI examples as state variables.
+    agent = LlmAgent(name="provisioner", model=_llm(), instruction=lambda _ctx: text, tools=[show_plan],
                      generate_content_config=AnthropicGenerateContentConfig(effort="medium"))
     reply = await _run(agent, _history_text(history) + message)
     if "messages" in captured:
@@ -182,3 +198,13 @@ Incident:
         return {"say": str(val.get("say", ""))[:300], "messages": _force_surface(val.get("messages") or [], "diagnose")}
     except (ValueError, json.JSONDecodeError, AttributeError):
         return {"say": "Review ready.", "messages": [A.update("diagnose", [A.text("t", reply.strip() or "No answer."), A.col("root", ["t"])]), A.begin("diagnose")]}
+
+
+async def summarize_report(spec: dict, findings: list[dict]) -> str:
+    """Two or three plain sentences summarizing a blank-project SRE report."""
+    prompt = (f"Summarize this SRE review of a new, empty {'Google Cloud project' if spec['cloud'] == 'gcp' else 'Azure resource group'} "
+              f"in two or three plain sentences for an engineer: overall posture, and the single most important fix. "
+              f"No headings, no lists, no markdown.\n\n{json.dumps({'spec': spec, 'findings': [{k: f[k] for k in ('status', 'title', 'detail')} for f in findings]})}")
+    agent = LlmAgent(name="sre_summary", model=_llm(), instruction="You are a precise, calm site reliability engineer.",
+                     generate_content_config=AnthropicGenerateContentConfig(effort="low"))
+    return (await _run(agent, prompt)).strip()[:700]

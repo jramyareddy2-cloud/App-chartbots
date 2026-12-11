@@ -1,4 +1,4 @@
-# Meridian sample estate on Google Cloud: free-tier sized.
+# R-Cloud-AI sample estate on Google Cloud: free-tier sized.
 # Works with Terraform >= 1.6 and OpenTofu >= 1.6:
 #   tofu init && tofu apply -var project_id=YOUR_PROJECT     (or terraform ...)
 #   tofu destroy -var project_id=YOUR_PROJECT                 to remove it all
@@ -23,7 +23,7 @@ provider "google" {
 }
 
 locals {
-  labels = { managed-by = "meridian", env = "dev" }
+  labels = { managed-by = "r-cloud-ai", env = "dev" }
 }
 
 resource "google_project_service" "apis" {
@@ -33,20 +33,20 @@ resource "google_project_service" "apis" {
 }
 
 resource "google_compute_network" "vpc" {
-  name                    = "meridian-vpc"
+  name                    = "rcloudai-vpc"
   auto_create_subnetworks = false
   depends_on              = [google_project_service.apis]
 }
 
 resource "google_compute_subnetwork" "subnet" {
-  name          = "meridian-subnet"
+  name          = "rcloudai-subnet"
   region        = var.region
   network       = google_compute_network.vpc.id
   ip_cidr_range = "10.10.0.0/20"
 }
 
 resource "google_compute_firewall" "http" {
-  name          = "meridian-allow-http"
+  name          = "rcloudai-allow-http"
   network       = google_compute_network.vpc.name
   target_tags   = ["web"]
   source_ranges = ["0.0.0.0/0"]
@@ -75,7 +75,7 @@ resource "google_compute_instance" "web" {
     access_config {}
   }
 
-  metadata_startup_script = "apt-get update -y && apt-get install -y nginx && echo '<h1>Meridian web-frontend-1</h1>' > /var/www/html/index.html"
+  metadata_startup_script = "apt-get update -y && apt-get install -y nginx && echo '<h1>R-Cloud-AI web-frontend-1</h1>' > /var/www/html/index.html"
 }
 
 resource "random_id" "suffix" {
@@ -83,7 +83,7 @@ resource "random_id" "suffix" {
 }
 
 resource "google_storage_bucket" "assets" {
-  name                        = "meridian-assets-${random_id.suffix.hex}"
+  name                        = "rcloudai-assets-${random_id.suffix.hex}"
   location                    = var.region
   uniform_bucket_level_access = true
   public_access_prevention    = "enforced"

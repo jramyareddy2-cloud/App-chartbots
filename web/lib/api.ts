@@ -1,4 +1,4 @@
-import type { A2Message, Catalog, EstateEvent, Health, Resource, RunbookState, Spec, UserAction } from "./types";
+import type { A2Message, Catalog, EstateEvent, Health, ProjectNode, ProjectOptions, ProjectReport, ProjectSpec, Resource, RunbookState, Spec, StepResult, Target, TargetInfo, TargetPlan, UserAction } from "./types";
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -25,13 +25,38 @@ export const api = {
   decommission: (id: string) => call<{ ok: boolean }>(`/api/resources/${encodeURIComponent(id)}`, { method: "DELETE" }),
   inject: (id: string, rb: string) => post<{ ok: boolean }>(`/api/resources/${encodeURIComponent(id)}/inject`, { rb }),
   iac: (spec: Spec) => post<{ cli: string; terraform: string }>("/api/iac", spec),
-  estimate: (spec: Spec) =>
-    post<{ est: string; quota: string; tone: string; cli: string; terraform: string }>("/api/agent/estimate", spec),
-  agentTurn: (message: string, history: { role: string; content: string }[]) =>
-    post<{ mode: "claude" | "local"; say: string; note?: string; messages: A2Message[] }>("/api/agent/turn", { message, history }),
+  estimate: (spec: Spec, target: Target | null = null) =>
+    post<{ est: string; quota: string; tone: string; cli: string; terraform: string }>("/api/agent/estimate", { ...spec, target }),
+  agentTurn: (message: string, history: { role: string; content: string }[], target: Target | null = null) =>
+    post<{ mode: "claude" | "local"; say: string; note?: string; messages: A2Message[] }>("/api/agent/turn", { message, history, target }),
+  targets: (token?: string) =>
+    call<{ targets: TargetInfo[]; errors: Record<string, string>; can_list: Record<string, boolean>; authorized: boolean }>("/api/targets", {
+      headers: token ? { "x-operator-token": token } : {},
+    }),
+  targetPlan: (spec: Spec, target: Target, token?: string) =>
+    call<TargetPlan>("/api/targets/plan", {
+      method: "POST",
+      body: JSON.stringify({ spec, target }),
+      headers: token ? { "x-operator-token": token } : {},
+    }),
   runbookStart: (res_id: string) => post<{ state: RunbookState; messages: A2Message[] }>("/api/runbooks/start", { res_id }),
   runbookAct: (state: RunbookState, action: UserAction | { name: string; context?: Record<string, unknown> }) =>
     post<{ state: RunbookState; messages: A2Message[]; error: string | null }>("/api/runbooks/act", { state, action }),
+  projectOptions: () => call<ProjectOptions>("/api/projects/options"),
+  projectTree: () => call<{ projects: ProjectNode[] }>("/api/projects/tree"),
+  projectStep: (spec: ProjectSpec, step: string, ctx: Record<string, unknown>, mode: "dry" | "live", token?: string) =>
+    call<StepResult>("/api/projects/step", {
+      method: "POST",
+      body: JSON.stringify({ spec, step, ctx, mode }),
+      headers: token ? { "x-operator-token": token } : {},
+    }),
+  projectReport: (spec: ProjectSpec, ctx: Record<string, unknown>) => post<ProjectReport>("/api/projects/report", { spec, ctx }),
+  projectDelete: (spec: ProjectSpec, token: string) =>
+    call<{ ok: boolean; message: string }>("/api/projects/delete", {
+      method: "POST",
+      body: JSON.stringify({ spec, ctx: {} }),
+      headers: { "x-operator-token": token },
+    }),
   diagnose: (state: RunbookState) =>
     post<{ say: string; messages: A2Message[] }>("/api/runbooks/diagnose", { state, action: { name: "diagnose" } }),
 

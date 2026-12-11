@@ -1,4 +1,4 @@
-/* Meridian app shell: views, estate board, provisioning (live A2UI agent) and
+/* R-Cloud-AI app shell: views, estate board, provisioning (live A2UI agent) and
    troubleshooting (scripted A2UI runbooks). */
 {
   const { esc } = window.A2UI;
@@ -152,7 +152,7 @@
   }
   function say(who, text) {
     transcript.push({ who, text, ts: Date.now() });
-    $('#chat').innerHTML = transcript.slice(-12).map(t => `<div class="msg ${t.who}"><b>${t.who === 'you' ? 'You' : 'Meridian'}</b><p>${esc(t.text)}</p></div>`).join('');
+    $('#chat').innerHTML = transcript.slice(-12).map(t => `<div class="msg ${t.who}"><b>${t.who === 'you' ? 'You' : 'R-Cloud-AI'}</b><p>${esc(t.text)}</p></div>`).join('');
     $('#chat').scrollTop = 1e6;
   }
   function busy(on, label) {
@@ -330,5 +330,5 @@
   setMode();
   Store.connect();
   window.Agent.getSample().then(s => { if (!s) { liveMode = false; setMode(); } else { liveMode = true; setMode(); } });
-  window.Meridian = { ask, startRunbook, onProvisionAction, onRunbookAction, renderAll };
+  window.R-Cloud-AI = { ask, startRunbook, onProvisionAction, onRunbookAction, renderAll };
 }

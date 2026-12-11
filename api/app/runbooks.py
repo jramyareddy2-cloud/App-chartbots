@@ -7,7 +7,7 @@ from typing import Any, Callable
 
 from .catalog import CLOUDS, QUOTA, quota_use, vcpu
 
-AZ_RG = "rg-meridian"
+AZ_RG = "rg-r-cloud-ai"
 GCP_P = "$PROJECT_ID"
 Fn = Callable[..., str]
 

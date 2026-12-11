@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 // The browser calls /api/* on this origin; Next forwards it to the FastAPI service.
-// Set API_URL in Vercel to the deployed API (for example https://meridian-api.vercel.app).
+// Set API_URL in Vercel to the deployed API (for example https://r-cloud-ai-api.vercel.app).
 const API_URL = process.env.API_URL ?? "http://127.0.0.1:8000";
 
 const nextConfig: NextConfig = {

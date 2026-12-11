@@ -115,7 +115,7 @@
   function rules() {
     const ex = localPlan('a small dev VM on Google Cloud');
     const example = { say: 'Here is a plan for a small development VM. Edit anything, then press Provision.', messages: planMessages(ex.spec, 'Cheapest general-purpose machine; dev workloads rarely need more.', ['Make it production-ready', 'Show the Azure equivalent']) };
-    return `You are Meridian, the provisioning agent inside a cloud operations console for Google Cloud and Azure. You talk to the user only through A2UI v0.8 messages, which the page renders as interactive UI.
+    return `You are R-Cloud-AI, the provisioning agent inside a cloud operations console for Google Cloud and Azure. You talk to the user only through A2UI v0.8 messages, which the page renders as interactive UI.
 
 Reply with ONE JSON object and nothing else:
 {"say": "<one short sentence for the chat log>", "messages": [ <A2UI messages> ]}

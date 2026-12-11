@@ -134,7 +134,32 @@ class Store:
         await self.b.set("meridian:log", json.dumps(log[:80]))
         return e
 
+    async def projects(self) -> list[dict]:
+        """The console's folder tree: org / env / app / project, for projects made with New project."""
+        raw = await self.b.get("meridian:projects")
+        if raw is None:
+            seed = [
+                {"cloud": "gcp", "org": "lumen-retail", "env": "prod", "app": "retail-platform", "project_id": "lumen-retail-prod",
+                 "name": "Lumen Retail prod", "region": "us-central1", "mode": "sample", "ts": now_ms() - 86_400_000 * 120},
+                {"cloud": "azure", "org": "lumen-retail", "env": "prod", "app": "storefront", "project_id": "rg-r-cloud-ai",
+                 "name": "rg-r-cloud-ai", "region": "eastus", "mode": "sample", "ts": now_ms() - 86_400_000 * 90},
+            ]
+            await self.b.set("meridian:projects", json.dumps(seed))
+            return seed
+        return json.loads(raw)
+
+    async def add_project(self, p: dict) -> None:
+        rows = [x for x in await self.projects() if not (x["cloud"] == p["cloud"] and x["project_id"] == p["project_id"])]
+        rows.append({**p, "ts": now_ms()})
+        await self.b.set("meridian:projects", json.dumps(rows[-200:]))
+
+    async def remove_project(self, cloud: str, project_id: str) -> None:
+        rows = [x for x in await self.projects() if not (x["cloud"] == cloud and x["project_id"] == project_id)]
+        await self.b.set("meridian:projects", json.dumps(rows))
+
     async def reset(self) -> None:
+        from .catalog import reset_quota
+        reset_quota()
         await self.save(seed_resources())
         await self.event("info", "Sample estate reset: 14 resources across Google Cloud and Azure")
 

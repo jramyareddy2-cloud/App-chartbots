@@ -192,7 +192,7 @@
     await wait(s.kind === 'k8s' ? 1600 : 1000);
     st(3, 'done', `${KINDS[s.cloud][s.kind].label} created`);
     st(4, 'run'); await wait(500);
-    st(4, 'done', `Tagged env=${s.env}, managed-by=meridian`);
+    st(4, 'done', `Tagged env=${s.env}, managed-by=r-cloud-ai`);
     st(5, 'run'); await wait(700);
     await Store.patch(id, { status: 'healthy' });
     st(5, 'done', 'Endpoint answered; status healthy');
@@ -208,8 +208,8 @@
       const z = s.region + '-a';
       const head = `gcloud config set project ${P}\n`;
       return head + ({
-        vm: `gcloud compute instances create ${s.name} \\\n  --zone=${z} --machine-type=${s.size} \\\n  --image-family=debian-12 --image-project=debian-cloud \\\n  --labels=env=${s.env},managed-by=meridian`,
-        k8s: `gcloud container clusters create ${s.name} \\\n  --region=${s.region} --num-nodes=${Math.max(1, Math.ceil(s.count / 3))} \\\n  --machine-type=${s.size} --release-channel=regular \\\n  --enable-autoscaling --min-nodes=1 --max-nodes=${s.count} \\\n  --labels=env=${s.env},managed-by=meridian\n# --num-nodes is per zone; a regional cluster spans 3 zones`,
+        vm: `gcloud compute instances create ${s.name} \\\n  --zone=${z} --machine-type=${s.size} \\\n  --image-family=debian-12 --image-project=debian-cloud \\\n  --labels=env=${s.env},managed-by=r-cloud-ai`,
+        k8s: `gcloud container clusters create ${s.name} \\\n  --region=${s.region} --num-nodes=${Math.max(1, Math.ceil(s.count / 3))} \\\n  --machine-type=${s.size} --release-channel=regular \\\n  --enable-autoscaling --min-nodes=1 --max-nodes=${s.count} \\\n  --labels=env=${s.env},managed-by=r-cloud-ai\n# --num-nodes is per zone; a regional cluster spans 3 zones`,
         sql: `gcloud sql instances create ${s.name} \\\n  --database-version=POSTGRES_16 --tier=${s.size} \\\n  --region=${s.region} --availability-type=${s.env === 'prod' ? 'REGIONAL' : 'ZONAL'} \\\n  --storage-auto-increase --backup-start-time=03:00`,
         storage: `gcloud storage buckets create gs://${s.name} \\\n  --location=${s.region} --uniform-bucket-level-access \\\n  --public-access-prevention`,
         serverless: `gcloud run deploy ${s.name} \\\n  --image=us-docker.pkg.dev/cloudrun/container/hello \\\n  --region=${s.region} --cpu=${s.size.startsWith('2') ? 2 : 1} --memory=${s.size.startsWith('2') ? '1Gi' : '512Mi'} \\\n  --min-instances=${s.count} --labels=env=${s.env}`,
@@ -219,7 +219,7 @@
     const size = 'Standard_' + s.size;
     const head = `az group create -n ${G} -l ${s.region} --output none\n`;
     return head + ({
-      vm: `az vm create -g ${G} -n ${s.name} -l ${s.region} \\\n  --image Ubuntu2204 --size ${size} \\\n  --admin-username azureuser --generate-ssh-keys \\\n  --tags env=${s.env} managed-by=meridian`,
+      vm: `az vm create -g ${G} -n ${s.name} -l ${s.region} \\\n  --image Ubuntu2204 --size ${size} \\\n  --admin-username azureuser --generate-ssh-keys \\\n  --tags env=${s.env} managed-by=r-cloud-ai`,
       k8s: `az aks create -g ${G} -n ${s.name} -l ${s.region} \\\n  --node-count ${s.count} --node-vm-size ${size} \\\n  --enable-cluster-autoscaler --min-count 1 --max-count ${s.count * 2} \\\n  --generate-ssh-keys --tags env=${s.env}`,
       sql: `az sql server create -g ${G} -n ${s.name}-srv -l ${s.region} \\\n  --admin-user sqladmin --admin-password "<choose-a-strong-password>"\naz sql db create -g ${G} -s ${s.name}-srv -n ${s.name} \\\n  --service-objective ${s.size}`,
       storage: `az storage account create -n ${s.name} -g ${G} -l ${s.region} \\\n  --sku ${s.size.split(' ')[0]} --kind StorageV2 \\\n  --min-tls-version TLS1_2 --allow-blob-public-access false`,

@@ -1,0 +1,603 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { toast } from "sonner";
+import { Check, ChevronRight, CircleSlash, CircleX, Eye, FileCode2, FolderPlus, FolderTree, KeyRound, ListChecks, Loader2, Network, OctagonX, PlugZap, Receipt, Sparkles, TriangleAlert, Wrench } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { A2SurfaceView } from "@/components/a2ui/surface";
+import { apply, setPath, type Surfaces } from "@/components/a2ui/model";
+import { CodeBlock } from "@/components/code-block";
+import { ProjectTree } from "@/components/project-tree";
+import { useApp } from "@/components/app-provider";
+import { api } from "@/lib/api";
+import { CLOUD_LABEL } from "@/lib/estate";
+import { cn } from "@/lib/utils";
+import type { Cloud, ProjectNode, ProjectOptions, ProjectReport, ProjectSpec, StepResult, StepStatus } from "@/lib/types";
+
+const suffix = () => Math.random().toString(36).slice(2, 6);
+
+// Every field starts empty; only the APIs a project can't work without are pre-selected.
+function blank(cloud: Cloud, o: ProjectOptions | null): ProjectSpec {
+  return {
+    cloud, project_id: "", display_name: "", region: "",
+    apis: o ? o.apis[cloud].filter((a) => a.required).map((a) => a.id) : [],
+    identity: "", network: false, cidr: "", env: "", owner: "", org: "", app: "", org_id: "",
+  };
+}
+
+const SLUG = /^[a-z0-9][a-z0-9-]{1,29}$/;
+const RULES: Record<Cloud, { pid: RegExp; pidMsg: string; ident: RegExp; identMsg: string }> = {
+  gcp: {
+    pid: /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/, pidMsg: "6-30 lowercase letters, digits or hyphens, starting with a letter.",
+    ident: /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/, identMsg: "6-30 lowercase letters, digits or hyphens, starting with a letter.",
+  },
+  azure: {
+    pid: /^[A-Za-z0-9._()-]{1,89}[A-Za-z0-9_()-]$/, pidMsg: "Up to 90 letters, digits, '.', '_', '-' or brackets.",
+    ident: /^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/, identMsg: "3-64 letters, digits, '-' or '_'.",
+  },
+};
+
+/** Field-by-field problems, mirroring the server's checks, so mistakes show as you type. */
+function problems(s: ProjectSpec): Record<string, string> {
+  const r = RULES[s.cloud], e: Record<string, string> = {};
+  const need = (k: keyof ProjectSpec, ok: boolean, msg: string) => { if (!ok) e[k] = String(s[k] ?? "") ? msg : "Required."; };
+  need("org", SLUG.test(s.org), "2-30 lowercase letters, digits or hyphens.");
+  need("env", ["dev", "staging", "prod"].includes(s.env), "Choose one.");
+  need("app", SLUG.test(s.app), "2-30 lowercase letters, digits or hyphens.");
+  need("project_id", r.pid.test(s.project_id), r.pidMsg);
+  if (s.cloud === "gcp") need("display_name", /^[A-Za-z0-9 '"!-]{4,30}$/.test(s.display_name), "4-30 letters, digits, spaces or hyphens.");
+  need("identity", r.ident.test(s.identity), r.identMsg);
+  need("region", !!s.region, "Choose one.");
+  need("owner", /^[a-z0-9_-]{1,63}$/.test(s.owner), "Lowercase letters, digits, '-' or '_'.");
+  if (s.org_id && !/^[0-9]{6,20}$/.test(s.org_id)) e.org_id = "Digits only, for example 123456789012.";
+  if (s.network) need("cidr", /^(10|172|192)\.\d{1,3}\.\d{1,3}\.\d{1,3}\/(1[6-9]|2[0-4])$/.test(s.cidr), "A private range from /16 to /24, for example 10.10.0.0/20.");
+  return e;
+}
+
+function Chip({ on, onClick, children, disabled }: { on: boolean; onClick: () => void; children: React.ReactNode; disabled?: boolean }) {
+  return (
+    <button type="button" aria-pressed={on} disabled={disabled} onClick={onClick}
+      className={cn("rounded-md border px-3 py-1.5 text-sm transition-colors disabled:opacity-60",
+        on ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:border-primary")}>
+      {children}
+    </button>
+  );
+}
+
+function Field({ label, hint, children, htmlFor, error, ok }: { label: string; hint?: string; children: React.ReactNode; htmlFor?: string; error?: string; ok?: boolean }) {
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={htmlFor} className="flex items-center gap-1.5 text-sm font-semibold">
+        {label}
+        {ok && <Check className="size-3.5 text-success" aria-label="done" />}
+      </label>
+      {children}
+      {error ? <p className="text-xs text-brick" role="alert">{error}</p> : hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
+const ICON: Record<StepStatus, React.ReactNode> = {
+  wait: <span className="size-2 rounded-full bg-muted-foreground/40" />,
+  run: <Loader2 className="size-4 animate-spin" />,
+  pending: <Loader2 className="size-4 animate-spin" />,
+  done: <Check className="size-4" />,
+  warn: <TriangleAlert className="size-4 text-ochre" />,
+  failed: <CircleX className="size-4 text-brick" />,
+  skipped: <CircleSlash className="size-4 text-muted-foreground" />,
+};
+
+type Row = { id: string; label: string; status: StepStatus; res?: StepResult };
+
+const STEP_ICON: Record<string, React.ComponentType<{ className?: string }>> = {
+  folders: FolderTree, create: FolderPlus, read: Eye, apis: PlugZap, identity: KeyRound, network: Network,
+  terraform: FileCode2, cost: Receipt, report: ListChecks, remediation: Wrench,
+};
+const STEP_TEXT: Record<string, string> = {
+  folders: "Finds or creates org / env / app: folders on Google Cloud, tags on Azure.",
+  create: "A blank container with your chosen ID, name and labels.",
+  read: "Confirms it exists and reads its parent, state and billing link.",
+  apis: "Switches on only the APIs or providers you picked.",
+  identity: "An identity for automation, created with no keys and no roles.",
+  network: "A network and subnet, only if you turned it on.",
+  terraform: "The same setup as code, written for review, never applied.",
+  cost: "What the setup costs per month, and what would add charges.",
+  report: "Pass, fix and note checks on the new project's settings.",
+  remediation: "Each fix with its command, ready to run when you choose.",
+};
+
+type Wiz = { title: string; hint: string; heading: string; sub: (c: Cloud) => string; icon: React.ComponentType<{ className?: string }>; keys: string[] };
+const WIZ: Wiz[] = [
+  { title: "Destination", hint: "Where it goes", heading: "Where should it live?", icon: FolderTree, keys: ["org", "env", "app", "org_id"],
+    sub: (c) => c === "gcp" ? "Pick the cloud, then the organization, environment and application folders." : "Pick the cloud, then the organization, environment and application. Azure keeps this path as tags." },
+  { title: "Project", hint: "Names and owner", heading: "Name it", icon: FolderPlus, keys: ["project_id", "display_name", "identity", "owner"],
+    sub: (c) => c === "gcp" ? "The project, its automation service account and the team that owns it." : "The resource group, its managed identity and the team that owns it." },
+  { title: "Settings", hint: "Region and services", heading: "Choose settings", icon: PlugZap, keys: ["region", "cidr"],
+    sub: (c) => c === "gcp" ? "Default region, the APIs to switch on and an optional network." : "Location, the resource providers to register and an optional network." },
+  { title: "Review & run", hint: "Check and start", heading: "Review and run", icon: ListChecks, keys: [],
+    sub: () => "Check everything, pick dry run or live, and start. The workflow stops before anything is applied." },
+];
+
+export function NewProject() {
+  const { refresh, operatorToken: token, setOperatorToken: setToken } = useApp();
+  const [opts, setOpts] = React.useState<ProjectOptions | null>(null);
+  const [sfx] = React.useState(suffix);
+  const [spec, setSpec] = React.useState<ProjectSpec>(() => blank("gcp", null));
+  const [tried, setTried] = React.useState(false);
+  const [step, setStep] = React.useState(0);
+  const resultsRef = React.useRef<HTMLElement>(null);
+  const [touched, setTouched] = React.useState<Set<string>>(new Set());
+  const [tree, setTree] = React.useState<ProjectNode[] | null>(null);
+  const loadTree = React.useCallback(() => api.projectTree().then((t) => setTree(t.projects)).catch(() => setTree([])), []);
+  React.useEffect(() => { loadTree(); }, [loadTree]);
+  const [mode, setMode] = React.useState<"dry" | "live">("dry");
+  const [rows, setRows] = React.useState<Row[] | null>(null);
+  const [running, setRunning] = React.useState(false);
+  const [stopped, setStopped] = React.useState(false);
+  const [tf, setTf] = React.useState<string | null>(null);
+  const [cost, setCost] = React.useState<StepResult["cost"] | null>(null);
+  const [report, setReport] = React.useState<ProjectReport | null>(null);
+  const [surfaces, setSurfaces] = React.useState<Surfaces>({});
+  const [ranSpec, setRanSpec] = React.useState<{ spec: ProjectSpec; mode: "dry" | "live" } | null>(null);
+  const [confirmDelete, setConfirmDelete] = React.useState(false);
+
+  React.useEffect(() => {
+    api.projectOptions().then((o) => { setOpts(o); setSpec((s) => ({ ...s, apis: blank(s.cloud, o).apis })); }).catch(() => toast.error("The API is not reachable"));
+  }, []);
+
+  const set = <K extends keyof ProjectSpec>(k: K, v: ProjectSpec[K]) => { setSpec((s) => ({ ...s, [k]: v })); setTouched((t) => new Set(t).add(k)); };
+  const switchCloud = (c: Cloud) => {
+    setSpec((s) => ({ ...blank(c, opts), org: s.org, env: s.env, app: s.app, owner: s.owner }));
+    setMode("dry"); setTried(false); setTouched(new Set(["org", "env", "app", "owner"]));
+  };
+  const errs = problems(spec);
+  const show = (k: string) => (tried || touched.has(k) ? errs[k] : undefined);
+  const required = ["org", "env", "app", "project_id", ...(spec.cloud === "gcp" ? ["display_name"] : []), "identity", "region", "owner", ...(spec.network ? ["cidr"] : [])];
+  const done = required.filter((k) => !errs[k]).length;
+  const pathReady = !errs.org && !errs.env && !errs.app;
+  function suggest() {
+    const id = spec.cloud === "gcp" ? `${spec.app}-${spec.env}-${sfx}`.slice(0, 30).replace(/-+$/, "") : `rg-${spec.org}-${spec.app}-${spec.env}`;
+    setSpec((s) => ({
+      ...s, project_id: id,
+      display_name: s.display_name || (s.cloud === "gcp" ? `${s.app} ${s.env}`.slice(0, 30) : ""),
+      identity: s.identity || (s.cloud === "gcp" ? `${s.app}-automation`.slice(0, 30) : `id-${s.app}-${s.env}`),
+    }));
+    setTouched((t) => new Set([...t, "project_id", "display_name", "identity"]));
+  }
+  const liveReady = !!opts?.live[spec.cloud];
+  const catalog = opts?.apis[spec.cloud] ?? [];
+  const toggleApi = (id: string) => set("apis", spec.apis.includes(id) ? spec.apis.filter((a) => a !== id) : [...spec.apis, id]);
+
+  async function run() {
+    if (!opts) return;
+    if (Object.keys(errs).length) {
+      setTried(true);
+      return toast.error(`Fill in ${Object.keys(errs).length} more field${Object.keys(errs).length > 1 ? "s" : ""} first.`);
+    }
+    if (mode === "live" && !token) return toast.error("Enter the operator passcode for live mode.");
+    const steps = opts.steps[spec.cloud];
+    const list: Row[] = steps.map((s) => ({ id: s.id, label: s.label, status: "wait" }));
+    setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    setRows(list); setRunning(true); setStopped(false); setTf(null); setCost(null); setReport(null); setSurfaces({}); setConfirmDelete(false);
+    const update = (id: string, patch: Partial<Row>) => setRows((r) => r && r.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+    let ctx: Record<string, unknown> = {};
+    let halted = false;
+    try {
+      for (const s of steps) {
+        if (halted) break;
+        update(s.id, { status: "run" });
+        if (s.id === "report" || s.id === "remediation") {
+          if (s.id === "report") {
+            const rep = await api.projectReport(spec, ctx);
+            setReport(rep);
+            setSurfaces(apply({}, [...rep.report, ...rep.remediation]).surfaces);
+            update("report", { status: "done", res: { status: "done", summary: `${rep.passes} pass, ${rep.warns} to fix${rep.by === "claude" ? " · summarized by Claude" : ""}.`, details: [], ctx } });
+          } else {
+            update("remediation", { status: "done", res: { status: "done", summary: "Plan written. Nothing applied.", details: [], ctx } });
+          }
+          continue;
+        }
+        let res: StepResult | null = null;
+        for (let attempt = 0; attempt < 40; attempt++) {
+          res = await api.projectStep(spec, s.id, ctx, mode, mode === "live" ? token : undefined);
+          ctx = res.ctx;
+          if (res.status !== "pending") break;
+          update(s.id, { status: "pending", res });
+          await new Promise((r) => setTimeout(r, 2500));
+        }
+        if (!res) break;
+        update(s.id, { status: res.status, res });
+        if (res.terraform) setTf(res.terraform);
+        if (res.cost) setCost(res.cost);
+        if (res.status === "failed" || res.status === "pending") {
+          halted = true;
+          setRows((r) => r && r.map((x) => (x.status === "wait" ? { ...x, status: "skipped" } : x)));
+          toast.error(`${s.label} failed. Later steps were not run.`);
+        }
+      }
+      setRanSpec({ spec, mode });
+      setStopped(true);
+      loadTree();
+      if (mode === "live") await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "The workflow failed");
+      setRows((r) => r && r.map((x) => (x.status === "run" ? { ...x, status: "failed" } : x)));
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  async function remove() {
+    if (!ranSpec) return;
+    if (!confirmDelete) return setConfirmDelete(true);
+    try {
+      const r = await api.projectDelete(ranSpec.spec, token);
+      toast(r.message);
+      setConfirmDelete(false);
+      loadTree();
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Delete failed");
+    }
+  }
+
+  const container = spec.cloud === "gcp" ? "project" : "resource group";
+  const identityLabel = spec.cloud === "gcp" ? "Service account ID" : "Managed identity name";
+
+  const go = (i: number) => { if (!running) setStep(i); };
+  function next() {
+    const bad = WIZ[step].keys.filter((k) => errs[k]);
+    if (bad.length) {
+      setTouched((t) => new Set([...t, ...bad]));
+      return toast.error(`Fix ${bad.length} field${bad.length > 1 ? "s" : ""} on this step first.`);
+    }
+    setStep((n) => Math.min(n + 1, WIZ.length - 1));
+  }
+  const stepOk = (i: number) => (i < WIZ.length - 1 ? WIZ[i].keys.every((k) => !errs[k]) : Object.keys(errs).length === 0);
+  const flow = [...(opts?.steps[spec.cloud] ?? [])];
+  const summary: [string, React.ReactNode, number][] = [
+    ["Cloud", CLOUD_LABEL[spec.cloud], 0],
+    ["Destination", `${spec.org || "—"} / ${spec.env || "—"} / ${spec.app || "—"}`, 0],
+    ...(spec.cloud === "gcp" ? [["Organization ID", spec.org_id || "none (path kept as labels)", 0] as [string, string, number]] : []),
+    [spec.cloud === "gcp" ? "Project ID" : "Resource group", spec.project_id || "—", 1],
+    ...(spec.cloud === "gcp" ? [["Project name", spec.display_name || "—", 1] as [string, string, number]] : []),
+    [identityLabel, spec.identity || "—", 1],
+    ["Owner", spec.owner || "—", 1],
+    [spec.cloud === "gcp" ? "Region" : "Location", spec.region || "—", 2],
+    [spec.cloud === "gcp" ? "APIs" : "Providers", `${spec.apis.length} selected`, 2],
+    ["Network", spec.network ? spec.cidr || "on, no range yet" : "off", 2],
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div className="border bg-card">
+        <ol className="grid grid-cols-2 border-b md:grid-cols-4" aria-label="Steps">
+          {WIZ.map((w, i) => {
+            const on = step === i, ok = stepOk(i);
+            return (
+              <li key={w.title}>
+                <button type="button" onClick={() => go(i)} aria-current={on ? "step" : undefined}
+                  className={cn("flex h-full w-full items-center gap-3 border-b-2 px-5 py-4 text-left transition-colors",
+                    on ? "border-primary bg-primary/[0.04]" : "border-transparent hover:bg-muted/60")}>
+                  <span className={cn("grid size-9 shrink-0 place-items-center rounded-lg transition-colors",
+                    on ? "bg-primary text-primary-foreground" : ok ? "bg-success/10 text-success" : "bg-muted text-muted-foreground")}>
+                    {ok && !on ? <Check className="size-4" /> : <w.icon className="size-4" />}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-xs text-muted-foreground">{w.hint}</span>
+                    <span className={cn("block truncate text-sm font-semibold", !on && "text-foreground/80")}>{w.title}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+        <div className="h-1 bg-muted" role="progressbar" aria-label="Fields complete" aria-valuemin={0} aria-valuemax={required.length} aria-valuenow={done}>
+          <div className={cn("h-full transition-[width] duration-500", done === required.length ? "bg-success" : "bg-primary")} style={{ width: `${(done / required.length) * 100}%` }} />
+        </div>
+
+        <div className="grid lg:grid-cols-[minmax(0,1fr)_400px]">
+          <form className="flex min-h-[460px] flex-col p-6 sm:p-8" onSubmit={(e) => { e.preventDefault(); run(); }} aria-label="Project settings" noValidate>
+            <div key={step} className="rca-fade-up flex-1 space-y-5">
+              <div>
+                <h2 className="text-xl font-semibold tracking-tight">{WIZ[step].heading}</h2>
+                <p className="text-sm text-muted-foreground">{WIZ[step].sub(spec.cloud)}</p>
+              </div>
+
+              {step === 0 && (
+                <>
+                  <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Cloud">
+                    {(["gcp", "azure"] as Cloud[]).map((c) => (
+                      <button key={c} type="button" role="radio" aria-checked={spec.cloud === c} onClick={() => switchCloud(c)} disabled={running}
+                        className={cn("flex items-center gap-3 rounded-xl border p-4 text-left transition-colors hover:border-primary",
+                          spec.cloud === c && "border-primary bg-primary/[0.04] ring-1 ring-primary")}>
+                        <span className={cn("grid size-10 place-items-center rounded-lg text-sm font-bold", c === "gcp" ? "bg-[var(--series-1)]/15 text-[var(--series-1)]" : "bg-[var(--series-2)]/15 text-[var(--series-2)]")}>
+                          {c === "gcp" ? "GCP" : "AZ"}
+                        </span>
+                        <span>
+                          <span className="block font-semibold">{CLOUD_LABEL[c]}</span>
+                          <span className="block text-xs text-muted-foreground">{c === "gcp" ? "Project inside env and app folders" : "Resource group with org, env and app tags"}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Organization" htmlFor="org" error={show("org")} ok={!errs.org}>
+                <Input id="org" placeholder="e.g. acme" value={spec.org} onChange={(e) => set("org", e.target.value.toLowerCase())} disabled={running} />
+              </Field>
+              <Field label="Application" htmlFor="app" error={show("app")} ok={!errs.app}>
+                <Input id="app" placeholder="e.g. payments" value={spec.app} onChange={(e) => set("app", e.target.value.toLowerCase())} disabled={running} />
+              </Field>
+            </div>
+            <Field label="Environment" error={show("env")} ok={!errs.env}>
+              <div className="flex gap-2">
+                {["dev", "staging", "prod"].map((e) => <Chip key={e} on={spec.env === e} onClick={() => set("env", e)} disabled={running}>{e}</Chip>)}
+              </div>
+            </Field>
+            {spec.cloud === "gcp" && (
+              <Field label="Organization ID (optional)" htmlFor="orgid" error={show("org_id")}
+                hint="Google Cloud only allows folders inside an organization. Leave blank if you don't have one: the path is then kept as labels.">
+                <Input id="orgid" inputMode="numeric" placeholder="e.g. 123456789012" value={spec.org_id} onChange={(e) => set("org_id", e.target.value.trim())} disabled={running} />
+              </Field>
+            )}
+                </>
+              )}
+
+              {step === 1 && (
+                <>
+            {pathReady && !spec.project_id && (
+              <button type="button" onClick={suggest} disabled={running}
+                className="rca-fade-up flex w-full items-center gap-2 rounded-lg border border-dashed border-primary/50 bg-primary/5 px-3 py-2 text-left text-sm text-primary hover:bg-primary/10">
+                <Sparkles className="size-4" aria-hidden /> Suggest names from {spec.app} / {spec.env}
+              </button>
+            )}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label={spec.cloud === "gcp" ? "Project ID" : "Resource group name"} htmlFor="pid" error={show("project_id")} ok={!errs.project_id}
+                hint={spec.cloud === "gcp" ? "Unique across all of Google Cloud; can't be changed later." : "Unique in your subscription."}>
+                <Input id="pid" placeholder={spec.cloud === "gcp" ? "e.g. payments-dev-01" : "e.g. rg-acme-payments-dev"} value={spec.project_id} onChange={(e) => set("project_id", e.target.value)} disabled={running} />
+              </Field>
+              {spec.cloud === "gcp" ? (
+                <Field label="Project name" htmlFor="pname" error={show("display_name")} ok={!errs.display_name}>
+                  <Input id="pname" placeholder="e.g. Payments dev" value={spec.display_name} onChange={(e) => set("display_name", e.target.value)} disabled={running} />
+                </Field>
+              ) : (
+                <Field label={identityLabel} htmlFor="ident" error={show("identity")} ok={!errs.identity}>
+                  <Input id="ident" placeholder="e.g. id-payments-dev" value={spec.identity} onChange={(e) => set("identity", e.target.value)} disabled={running} />
+                </Field>
+              )}
+            </div>
+            {spec.cloud === "gcp" && (
+              <Field label={identityLabel} htmlFor="ident" hint="Created with no keys and no roles." error={show("identity")} ok={!errs.identity}>
+                <Input id="ident" placeholder="e.g. payments-automation" value={spec.identity} onChange={(e) => set("identity", e.target.value)} disabled={running} />
+              </Field>
+            )}
+            <Field label="Owner label" htmlFor="owner" error={show("owner")} ok={!errs.owner} hint="The team that owns it; added as a label for cost and ownership reports.">
+              <Input id="owner" placeholder="e.g. platform-team" value={spec.owner} onChange={(e) => set("owner", e.target.value.toLowerCase())} disabled={running} />
+            </Field>
+                </>
+              )}
+
+              {step === 2 && (
+                <>
+            <Field label={spec.cloud === "gcp" ? "Default region" : "Location"} error={show("region")} ok={!errs.region}>
+              <div className="flex flex-wrap gap-2">
+                {(opts?.regions[spec.cloud] ?? []).map((r) => <Chip key={r} on={spec.region === r} onClick={() => set("region", r)} disabled={running}>{r}</Chip>)}
+              </div>
+            </Field>
+
+            <Field label={spec.cloud === "gcp" ? "APIs to enable" : "Resource providers to register"}
+              hint={spec.cloud === "gcp" ? "APIs marked 'needs billing' won't switch on while no billing account is linked." : "Registering applies to the whole subscription."}>
+              <div className="flex flex-wrap gap-2">
+                {catalog.map((a) => (
+                  <Chip key={a.id} on={spec.apis.includes(a.id) || (a.id === "compute.googleapis.com" && spec.network)} onClick={() => !a.required && toggleApi(a.id)} disabled={running || a.required}>
+                    {a.label}{a.required ? " · required" : ""}{a.billing ? " · needs billing" : ""}
+                  </Chip>
+                ))}
+              </div>
+            </Field>
+
+            <div className="space-y-3">
+              <label className="flex cursor-pointer items-center justify-between gap-3">
+                <span className="text-sm font-semibold">Network (optional)</span>
+                <Switch checked={spec.network} onCheckedChange={(v) => set("network", v)} disabled={running} />
+              </label>
+              {spec.network && (
+                <Field label="Address range" htmlFor="cidr" error={show("cidr")} ok={!errs.cidr}
+                  hint={spec.cloud === "gcp" ? "Custom-mode VPC with one subnet. Needs the Compute Engine API, which needs billing linked." : "VNet with one /24 'default' subnet."}>
+                  <Input id="cidr" placeholder={spec.cloud === "gcp" ? "e.g. 10.10.0.0/20" : "e.g. 10.20.0.0/16"} value={spec.cidr} onChange={(e) => set("cidr", e.target.value)} disabled={running} />
+                </Field>
+              )}
+            </div>
+                </>
+              )}
+
+              {step === 3 && (
+                <>
+                  <dl className="divide-y rounded-xl border">
+                    {summary.map(([k, v, at]) => (
+                      <div key={k} className="flex items-center gap-4 px-4 py-2.5 text-sm">
+                        <dt className="w-36 shrink-0 text-muted-foreground">{k}</dt>
+                        <dd className="min-w-0 flex-1 truncate font-medium">{v}</dd>
+                        <button type="button" onClick={() => go(at)} className="text-xs font-medium text-primary hover:underline">Edit</button>
+                      </div>
+                    ))}
+                  </dl>
+                  <div className="space-y-2">
+                    <p className="text-sm font-semibold">What happens</p>
+                    <ol className="flex flex-wrap items-center gap-1.5 text-xs">
+                      {flow.map((f, i) => {
+                        const Icon = STEP_ICON[f.id] ?? Check;
+                        return (
+                          <li key={f.id} className="flex items-center gap-1.5">
+                            <span className={cn("inline-flex items-center gap-1 rounded-full border bg-card px-2 py-1", f.id === "network" && !spec.network && "opacity-50")} title={STEP_TEXT[f.id]}>
+                              <Icon className="size-3.5 text-primary" />{f.label}
+                            </span>
+                            {i < flow.length - 1 && <ChevronRight className="size-3 text-muted-foreground" aria-hidden />}
+                          </li>
+                        );
+                      })}
+                      <li className="flex items-center gap-1.5">
+                        <ChevronRight className="size-3 text-muted-foreground" aria-hidden />
+                        <span className="inline-flex items-center gap-1 rounded-full border border-brick/30 bg-brick/10 px-2 py-1 font-semibold text-brick"><OctagonX className="size-3.5" />STOP</span>
+                      </li>
+                    </ol>
+                    <p className="text-xs text-muted-foreground">Nothing is applied: no Terraform apply, no VMs, no GKE or AKS.</p>
+                  </div>
+                  <div className="space-y-3">
+            <Field label="Mode" hint={liveReady ? "Live makes real API calls in your account." : "Live mode is off: the server has no credentials for this cloud. See the README to turn it on."}>
+              <div className="flex gap-2">
+                <Chip on={mode === "dry"} onClick={() => setMode("dry")} disabled={running}>Dry run</Chip>
+                <Chip on={mode === "live"} onClick={() => setMode("live")} disabled={running || !liveReady}>Live</Chip>
+              </div>
+            </Field>
+            {mode === "live" && (
+              <Field label="Operator passcode" htmlFor="tok">
+                <Input id="tok" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} disabled={running} />
+              </Field>
+            )}
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="mt-8 flex items-center justify-between gap-3 border-t pt-5">
+              <Button type="button" variant="ghost" onClick={() => setStep((n) => Math.max(0, n - 1))} disabled={step === 0 || running}>Back</Button>
+              <span className="hidden text-xs text-muted-foreground sm:block tabular-nums">{done} of {required.length} fields complete</span>
+              {step < WIZ.length - 1 ? (
+                <Button type="button" onClick={next}>Next: {WIZ[step + 1].title}<ChevronRight /></Button>
+              ) : (
+                <Button type="submit" size="lg" disabled={running || !opts}>
+                  {running && <Loader2 className="animate-spin" />}
+                  {mode === "live" ? `Create ${container} (live)` : rows ? "Run dry run again" : "Run dry run"}
+                </Button>
+              )}
+            </div>
+          </form>
+
+          <aside className="space-y-4 border-t bg-muted/30 p-5 lg:border-t-0 lg:border-l" aria-label="Preview">
+            <div className="space-y-2">
+              <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Destination</p>
+              <nav aria-label="Destination path" className="flex flex-wrap items-center gap-1 text-sm">
+                {[["org", spec.org, "organization"], ["env", spec.env, "environment"], ["app", spec.app, "application"], ["project_id", spec.project_id, "project"]].map(([k, v, ph], i) => (
+                  <React.Fragment key={k}>
+                    {i > 0 && <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden />}
+                    <span className={cn("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5",
+                      v && !errs[k] ? "bg-card font-medium shadow-sm ring-1 ring-border" : "border border-dashed text-muted-foreground italic")}>
+                      {k === "project_id" ? <FolderPlus className="size-3.5" aria-hidden /> : <FolderTree className="size-3.5" aria-hidden />}{v || ph}
+                    </span>
+                  </React.Fragment>
+                ))}
+              </nav>
+            </div>
+            <ProjectTree nodes={tree} preview={{ cloud: spec.cloud, org: spec.org, env: spec.env, app: spec.app, project_id: spec.project_id }} />
+          </aside>
+        </div>
+      </div>
+
+      {rows && (
+        <section ref={resultsRef} aria-label="Run" className="grid scroll-mt-6 gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] [&>*]:min-w-0">
+          <div className="space-y-4">
+            <h2 className="text-lg font-semibold">{ranSpec?.mode === "live" || mode === "live" ? "Live run" : "Dry run"}: {spec.project_id}</h2>
+            <ol className="divide-y border bg-card" aria-live="polite">
+              {rows.map((r, i) => (
+                <li key={r.id} className="p-4">
+                  <div className="flex gap-3">
+                    <span className="mt-0.5 grid size-5 shrink-0 place-items-center" aria-hidden>{ICON[r.status]}</span>
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <p className={cn("font-semibold", r.status === "wait" && "text-muted-foreground")}>{i + 1}. {r.label}</p>
+                      {r.res?.summary && <p className={cn("text-sm", r.status === "failed" ? "text-brick" : "text-muted-foreground")}>{r.res.summary}</p>}
+                      {!!r.res?.details?.length && (
+                        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-sm">
+                          {r.res.details.map(([k, v]) => (
+                            <React.Fragment key={k}><dt className="text-muted-foreground">{k}</dt><dd className="break-all">{v}</dd></React.Fragment>
+                          ))}
+                        </dl>
+                      )}
+                      {r.res?.commands && (
+                        <details className="text-sm">
+                          <summary className="cursor-pointer text-muted-foreground">Equivalent command{r.res.rest ? " and API call" : ""}</summary>
+                          <CodeBlock code={r.res.commands + (r.res.rest ? `\n\n# ${r.res.rest}` : "")} className="mt-2" />
+                        </details>
+                      )}
+                    </div>
+                  </div>
+                </li>
+              ))}
+              {stopped && (
+                <li className="flex items-start gap-3 bg-ink p-4 text-slate-100">
+                  <OctagonX className="mt-0.5 size-5 shrink-0 text-brick" aria-hidden />
+                  <div>
+                    <p className="font-bold">STOP</p>
+                    <p className="text-sm opacity-85">
+                      {ranSpec?.mode === "live" ? "Real calls ended here." : "Dry run: nothing was created."} Terraform was not applied. No VMs, GKE or AKS, and no billing account was linked.
+                    </p>
+                  </div>
+                </li>
+              )}
+            </ol>
+          </div>
+          <div className="space-y-4">
+
+          {stopped && ranSpec && (
+            <Button variant="outline" render={<Link href={`/provision?mode=resource&target=${ranSpec.spec.cloud}:${encodeURIComponent(ranSpec.spec.project_id)}`} />} nativeButton={false}>
+              Maintenance request for {ranSpec.spec.project_id}
+            </Button>
+          )}
+
+          {stopped && ranSpec?.mode === "live" && (
+            <div className="flex flex-wrap items-center gap-3">
+              <Button variant={confirmDelete ? "destructive" : "outline"} onClick={remove}>
+                {confirmDelete ? `Yes, delete ${ranSpec.spec.project_id}` : `Delete this ${ranSpec.spec.cloud === "gcp" ? "project" : "resource group"}`}
+              </Button>
+              {confirmDelete && <Button variant="ghost" onClick={() => setConfirmDelete(false)}>Keep it</Button>}
+            </div>
+          )}
+
+          {(tf || cost || report) && (
+            <Tabs defaultValue="report">
+              <TabsList className="flex-wrap">
+                <TabsTrigger value="report">SRE report</TabsTrigger>
+                <TabsTrigger value="fix">Remediation plan</TabsTrigger>
+                <TabsTrigger value="cost">Cost estimate</TabsTrigger>
+                <TabsTrigger value="tf">Terraform</TabsTrigger>
+              </TabsList>
+              <TabsContent value="report" className="space-y-2">
+                {report?.note && <p className="text-xs text-muted-foreground">{report.note}</p>}
+                {surfaces.report?.root ? <A2SurfaceView surface={surfaces.report} onAction={() => {}} onChange={(sid, p, v) => setSurfaces((s) => ({ ...s, [sid]: { ...s[sid], data: setPath(s[sid].data, p, v) } }))} /> : <p className="text-sm text-muted-foreground">Not generated.</p>}
+              </TabsContent>
+              <TabsContent value="fix">
+                {surfaces.remediation?.root ? <A2SurfaceView surface={surfaces.remediation} onAction={() => {}} onChange={() => {}} /> : <p className="text-sm text-muted-foreground">Not generated.</p>}
+              </TabsContent>
+              <TabsContent value="cost">
+                {cost ? (
+                  <div className="space-y-4 border bg-card p-4">
+                    <p className="text-3xl font-bold">${cost.total.toFixed(2)} <span className="text-base font-medium text-muted-foreground">a month</span></p>
+                    <ul className="divide-y text-sm">
+                      {cost.items.map((c) => (
+                        <li key={c.item} className="flex justify-between gap-4 py-2">
+                          <span><b>{c.item}</b><span className="block text-muted-foreground">{c.note}</span></span>
+                          <span className="font-semibold">${c.monthly.toFixed(2)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="text-sm">
+                      <p className="font-semibold">What would start charges</p>
+                      <ul className="list-disc pl-5 text-muted-foreground">{cost.later.map((l) => <li key={l}>{l}</li>)}</ul>
+                    </div>
+                    <p className="text-xs text-muted-foreground">{cost.basis}</p>
+                  </div>
+                ) : <p className="text-sm text-muted-foreground">Not generated.</p>}
+              </TabsContent>
+              <TabsContent value="tf">{tf ? <CodeBlock code={tf} /> : <p className="text-sm text-muted-foreground">Not generated.</p>}</TabsContent>
+            </Tabs>
+          )}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

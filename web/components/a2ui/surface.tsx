@@ -2,7 +2,7 @@
 
 /* Renders one A2UI surface with shadcn/ui components: the A2UI standard catalog
    (Column, Row, List, Card, Text, Icon, Image, Divider, Button, TextField,
-   CheckBox, Slider, MultipleChoice, DateTimeInput, Tabs) plus Meridian's custom
+   CheckBox, Slider, MultipleChoice, DateTimeInput, Tabs) plus R-Cloud-AI's custom
    Code, Badge and Meter. */
 import * as React from "react";
 import {
@@ -26,10 +26,10 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
 };
 
 const TONE: Record<string, string> = {
-  ok: "border-foreground/60 bg-card text-foreground",
-  warn: "border-ochre bg-ochre/15 text-foreground",
-  bad: "border-brick bg-brick text-white",
-  info: "border-border bg-card text-foreground",
+  ok: "border-success/30 bg-success/10 text-success",
+  warn: "border-ochre/40 bg-ochre/10 text-ochre",
+  bad: "border-brick/40 bg-brick/10 text-brick",
+  info: "border-primary/30 bg-primary/5 text-primary",
 };
 
 /** **bold** and `code` only; everything else stays text. */
@@ -118,7 +118,7 @@ export function A2SurfaceView({ surface, busy, onAction, onChange }: Props) {
       case "Text": {
         const t = String(R(p.text, ctx) ?? "");
         const hint = p.usageHint ?? "body";
-        const cls = hint === "h1" || hint === "h2" || hint === "h3" ? "font-heading text-xl font-extrabold tracking-tight"
+        const cls = hint === "h1" || hint === "h2" || hint === "h3" ? "font-heading text-xl font-bold tracking-tight"
           : hint === "h4" || hint === "h5" ? "text-base font-bold" : hint === "caption" ? "text-sm text-muted-foreground" : "text-[15px]";
         return <p key={k} style={style} className={cls}><Rich text={t} /></p>;
       }
@@ -184,7 +184,7 @@ export function A2SurfaceView({ surface, busy, onAction, onChange }: Props) {
             <div className="flex items-center gap-4">
               <Slider className="flex-1" min={p.minValue ?? 0} max={p.maxValue ?? 100} step={p.step ?? 1} value={[v]} disabled={busy}
                 onValueChange={(val: number | readonly number[]) => set(p.value, Array.isArray(val) ? val[0] : val)} aria-label={String(R(p.label, ctx) ?? "Value")} />
-              <output className="min-w-[2ch] text-right text-xl font-extrabold tabular-nums">{v}</output>
+              <output className="min-w-[2ch] text-right text-xl font-bold tabular-nums">{v}</output>
             </div>
           </div>
         );
@@ -207,7 +207,7 @@ export function A2SurfaceView({ surface, busy, onAction, onChange }: Props) {
             <div role={max === 1 ? "radiogroup" : "group"} className="flex flex-wrap gap-1.5">
               {opts.map((o: { label: string; value: string }) => (
                 <button key={o.value} type="button" disabled={busy} aria-pressed={sel.includes(o.value)} onClick={() => pick(o.value)}
-                  className="min-h-9 rounded-md border border-border bg-card px-3 py-1.5 font-mono text-[13px] transition-colors hover:border-foreground aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background disabled:opacity-50">
+                  className="min-h-9 rounded-md border border-border bg-card px-3 py-1.5 font-mono text-[13px] transition-colors hover:border-primary aria-pressed:border-primary aria-pressed:bg-foreground aria-pressed:text-background disabled:opacity-50">
                   {o.label}
                 </button>
               ))}
@@ -239,7 +239,7 @@ export function A2SurfaceView({ surface, busy, onAction, onChange }: Props) {
         return (
           <div key={k} className="grid grid-cols-[minmax(0,10em)_minmax(0,1fr)_auto] items-center gap-3 text-sm">
             <span className="text-muted-foreground">{String(R(p.label, ctx) ?? "")}</span>
-            <span className="h-2.5 border bg-card"><i className={cn("block h-full", v >= 90 ? "bg-brick" : v >= 75 ? "bg-ochre" : "bg-foreground")} style={{ width: `${v}%` }} /></span>
+            <span className="h-2.5 border bg-card"><i className={cn("block h-full", v >= 90 ? "bg-brick" : v >= 75 ? "bg-ochre" : "bg-primary")} style={{ width: `${v}%` }} /></span>
             <span className="tabular-nums">{Math.round(v)}%</span>
           </div>
         );
@@ -260,7 +260,7 @@ function A2Tabs({ items }: { items: { title: string; node: React.ReactNode }[] }
       <div role="tablist" className="flex gap-1 border-b">
         {items.map((t, j) => (
           <button key={j} role="tab" aria-selected={i === j} onClick={() => setI(j)}
-            className="border-b-2 border-transparent px-3 py-2 aria-selected:border-foreground aria-selected:font-bold">{t.title}</button>
+            className="border-b-2 border-transparent px-3 py-2 aria-selected:border-primary aria-selected:text-primary aria-selected:font-bold">{t.title}</button>
         ))}
       </div>
       <div className="pt-3">{items[i]?.node}</div>

@@ -17,7 +17,7 @@ export function A2Inspector() {
                 <span className={e.dir === "in" ? "text-muted-foreground" : "font-semibold"}>{e.dir === "in" ? "server → client" : "client → server"}</span>{" "}
                 {kind}
               </summary>
-              <pre className="overflow-x-auto bg-ink p-3 text-[#efebe4]">{JSON.stringify(e.msg, null, 2)}</pre>
+              <pre className="overflow-x-auto bg-ink p-3 text-slate-100">{JSON.stringify(e.msg, null, 2)}</pre>
             </details>
           </li>
         );

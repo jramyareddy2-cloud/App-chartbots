@@ -1,27 +1,45 @@
-"""Meridian API: estate, live provisioning agent (Google ADK + Claude), provisioning
+"""R-Cloud-AI API: estate, live provisioning agent (Google ADK + Claude), provisioning
 pipeline, and scripted troubleshooting (LangGraph)."""
 from __future__ import annotations
 
+from dotenv import load_dotenv
+
+load_dotenv()  # api/.env for local runs; real environment variables win
+
+import hmac
 import json
 import time
 import os
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import a2ui as A
-from . import agent, provision, troubleshoot_graph as tg
+from . import agent, projects, provision, targets, troubleshoot_graph as tg
 from .catalog import CLOUDS, KINDS, catalog_json, cost
 from .iac import cli, terraform
 from .runbooks import DEFS, injectable
 from .store import store
 
-app = FastAPI(title="Meridian API", version="1.0.0")
+app = FastAPI(title="R-Cloud-AI API", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:3000").split(","),
                    allow_methods=["*"], allow_headers=["*"])
+
+
+@app.middleware("http")
+async def require_site_key(request, call_next):
+    """With API_SHARED_KEY set, only the signed-in website (which adds x-rca-key) can call /api.
+    /api/health stays open so uptime checks work; it returns no estate data."""
+    want = os.getenv("API_SHARED_KEY", "")
+    path = request.url.path
+    if want and path.startswith("/api/") and path != "/api/health" and request.method != "OPTIONS":
+        got = request.headers.get("x-rca-key", "")
+        if not hmac.compare_digest(got.encode(), want.encode()):
+            return JSONResponse({"detail": "Not authorized."}, status_code=401)
+    return await call_next(request)
 
 
 class Turn(BaseModel):
@@ -32,6 +50,7 @@ class Turn(BaseModel):
 class AgentTurn(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     history: list[Turn] = []
+    target: dict[str, Any] | None = None
 
 
 class Spec(BaseModel):
@@ -42,6 +61,7 @@ class Spec(BaseModel):
     size: str
     count: int = 1
     env: str = "dev"
+    target: dict[str, Any] | None = None
 
 
 class Inject(BaseModel):
@@ -112,34 +132,47 @@ async def iac(spec: Spec) -> dict:
     return {"cli": cli(s), "terraform": terraform(s)}
 
 
+def _target(raw: Any) -> dict | None:
+    try:
+        return targets.parse(raw)
+    except targets.TargetError as e:
+        raise HTTPException(422, str(e))
+
+
 @app.post("/api/agent/turn")
 async def agent_turn(body: AgentTurn) -> dict:
     """One turn of the live provisioning agent. Returns A2UI messages for surface 'provision'."""
     res = await store.resources()
+    tgt = _target(body.target)
     if agent.configured():
         try:
-            return {"mode": "claude", **await agent.turn(body.message, [t.model_dump() for t in body.history], res)}
+            return {"mode": "claude", **await agent.turn(body.message, [t.model_dump() for t in body.history], res, tgt)}
         except agent.AgentError as e:
             fallback_note = f"Claude could not answer ({e}). The local planner answered instead."
         except Exception as e:  # noqa: BLE001 - surface any SDK/ADK failure, then fall back
             fallback_note = f"Claude could not answer ({type(e).__name__}). The local planner answered instead."
     else:
         fallback_note = "Claude is not configured on the server (set ANTHROPIC_API_KEY), so the local planner answered."
-    p = provision.local_plan(body.message, res)
+    pool = [] if tgt else res
+    p = provision.local_plan(body.message, pool, tgt)
     return {"mode": "local", "note": fallback_note, "say": f'Plan for {p["spec"]["name"]} is ready. Edit anything, then press Provision.',
-            "messages": A.plan_surface(p["spec"], p["why"], p["suggestions"], res)}
+            "messages": A.plan_surface(p["spec"], p["why"], p["suggestions"], pool, target=tgt)}
 
 
 @app.post("/api/agent/estimate")
 async def estimate(spec: Spec) -> dict:
     s = spec.model_dump()
-    return {**A.estimate(s, await store.resources()), "cli": cli(s), "terraform": terraform(s)}
+    tgt = _target(s.pop("target", None))
+    return {**A.estimate(s, await store.resources(), tgt), "cli": cli(s, tgt), "terraform": terraform(s, tgt)}
 
 
 @app.post("/api/provision")
 async def provision_stream(spec: Spec) -> StreamingResponse:
     async def gen():
-        async for ev in provision.run(spec.model_dump()):
+        if spec.target:  # real targets are plan-only; never run the pipeline for them
+            yield json.dumps({"result": {"ok": False, "errors": ["Real projects are plan-only: use Write Terraform."]}}) + "\n"
+            return
+        async for ev in provision.run(spec.model_dump(exclude={"target"})):
             yield json.dumps(ev) + "\n"
     return StreamingResponse(gen(), media_type="application/x-ndjson")
 
@@ -177,3 +210,114 @@ async def rb_diagnose(body: RBAct) -> dict:
         return await agent.diagnose(ctx)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(502, f"Claude could not review this incident ({type(e).__name__})") from e
+
+
+# ---------------------------------------------------------------- blank projects (zero cost)
+
+class ProjectStep(BaseModel):
+    spec: dict[str, Any]
+    step: str
+    ctx: dict[str, Any] = {}
+    mode: str = "dry"
+
+
+class ProjectReport(BaseModel):
+    spec: dict[str, Any]
+    ctx: dict[str, Any] = {}
+
+
+def _spec(raw: dict) -> dict:
+    try:
+        return projects.normalize(raw)
+    except projects.SpecError as e:
+        raise HTTPException(422, str(e))
+
+
+def _live_ok(cloud: str, token: str | None) -> None:
+    if not projects.options()["live"][cloud]:
+        raise HTTPException(403, "Live mode is not set up on this server. Use a dry run, or see the README to add credentials.")
+    if not projects.check_token(token):
+        raise HTTPException(401, "Wrong operator passcode.")
+
+
+@app.get("/api/projects/options")
+async def project_options() -> dict:
+    return projects.options()
+
+
+@app.get("/api/projects/tree")
+async def project_tree() -> dict:
+    return {"projects": await store.projects()}
+
+
+@app.post("/api/projects/validate")
+async def project_validate(body: ProjectReport) -> dict:
+    s = _spec(body.spec)
+    return {"spec": s, "commands": {k: projects.commands(s, k) for k in ("create", "read", "apis", "identity", "network")}}
+
+
+@app.post("/api/projects/step")
+async def project_step(body: ProjectStep, x_operator_token: str | None = Header(default=None)) -> dict:
+    s = _spec(body.spec)
+    if body.step not in {i for i, _ in projects.STEPS[s["cloud"]]} - {"report", "remediation"}:
+        raise HTTPException(400, "Unknown step")
+    live = body.mode == "live"
+    if live:
+        _live_ok(s["cloud"], x_operator_token)
+    return await projects.run_step(s, body.step, body.ctx, live)
+
+
+@app.post("/api/projects/report")
+async def project_report(body: ProjectReport) -> dict:
+    s = _spec(body.spec)
+    summary, note = None, None
+    if agent.configured():
+        try:
+            summary = await agent.summarize_report(s, projects.findings(s, body.ctx))
+        except Exception as e:  # noqa: BLE001 - the deterministic report stands on its own
+            note = f"Claude could not summarize ({type(e).__name__}); showing the scripted summary."
+    out = projects.build_report(s, body.ctx, summary)
+    return {**out, "by": "claude" if summary else "rules", "note": note}
+
+
+@app.post("/api/projects/delete")
+async def project_delete(body: ProjectReport, x_operator_token: str | None = Header(default=None)) -> dict:
+    s = _spec(body.spec)
+    _live_ok(s["cloud"], x_operator_token)
+    try:
+        msg = await projects.delete(s)
+        await store.remove_project(s["cloud"], s["project_id"])
+        return {"ok": True, "message": msg}
+    except projects.CloudError as e:
+        raise HTTPException(502, f"{e} (HTTP {e.status})")
+
+
+# ---------------------------------------------------------------- target projects for "Add a resource"
+
+class TargetPlan(BaseModel):
+    spec: dict[str, Any]
+    target: dict[str, Any]
+
+
+@app.get("/api/targets")
+async def list_targets(x_operator_token: str | None = Header(default=None)) -> dict:
+    """Real projects / resource groups. Listing them needs the operator passcode."""
+    ok = projects.check_token(x_operator_token)
+    if x_operator_token and not ok:
+        raise HTTPException(401, "Wrong operator passcode.")
+    return {**await targets.list_targets(ok), "authorized": ok}
+
+
+@app.post("/api/targets/plan")
+async def target_plan(body: TargetPlan, x_operator_token: str | None = Header(default=None)) -> dict:
+    """Readiness checks + Terraform for a real target. Never creates anything."""
+    t = _target(body.target)
+    if not t:
+        raise HTTPException(422, "Pick a real project or resource group.")
+    live = projects.check_token(x_operator_token) and projects.options()["live"][t["cloud"]]
+    try:
+        out = await targets.plan(body.spec, t, live)
+    except targets.TargetError as e:
+        raise HTTPException(422, str(e))
+    await store.event("info", f'Wrote a plan (not applied) for {out["spec"]["name"]} in {targets.describe(t)}')
+    return out

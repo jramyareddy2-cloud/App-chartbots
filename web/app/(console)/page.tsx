@@ -2,9 +2,11 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { AlertTriangle, Boxes, Gauge, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ResourceDialog } from "@/components/resource-dialog";
+import { HealthDonut, RunRateTrend, SpendDonut } from "@/components/overview-charts";
 import { StatusPill } from "@/components/status-pill";
 import { useApp } from "@/components/app-provider";
 import { CLOUD_LABEL, SCOPE, money, slo } from "@/lib/estate";
@@ -18,7 +20,7 @@ function Tile({ r, onOpen }: { r: Resource; onOpen: () => void }) {
   return (
     <button type="button" onClick={onOpen}
       className={cn(
-        "group flex min-h-28 flex-col gap-2 border bg-card p-3.5 text-left transition-colors hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground",
+        "group flex min-h-28 flex-col gap-2 border bg-card p-3.5 text-left transition-colors hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground",
         bad && "border-brick border-l-4", r.status === "degraded" && "border-l-4 border-l-ochre",
       )}>
       <span className="flex items-start justify-between gap-2">
@@ -26,9 +28,9 @@ function Tile({ r, onOpen }: { r: Resource; onOpen: () => void }) {
         <StatusPill status={r.status} className="shrink-0" />
       </span>
       <span className="text-sm text-muted-foreground">{r.label} · {r.region}</span>
-      <span className="mt-auto flex justify-between text-sm tabular-nums">
+      <span className="mt-auto flex justify-between gap-2 text-sm">
         <span>{r.size}{r.count > 1 ? ` × ${r.count}` : ""}</span>
-        <span>{money(r.cost)}/mo</span>
+        <span>{r.cost > 0 ? `${money(r.cost)}/mo` : "—"}</span>
       </span>
     </button>
   );
@@ -48,7 +50,7 @@ export default function EstatePage() {
   if (error && !resources.length)
     return (
       <div className="max-w-xl space-y-3">
-        <h1 className="text-3xl font-extrabold tracking-tight">The API is not reachable</h1>
+        <h1 className="text-3xl font-bold tracking-tight">The API is not reachable</h1>
         <p className="text-muted-foreground">Start the FastAPI backend (<code>uvicorn app.main:app --port 8000</code> in <code>api/</code>) or set <code>API_URL</code> for this site. Error: {error}</p>
       </div>
     );
@@ -58,40 +60,53 @@ export default function EstatePage() {
     : incidents.length
       ? `${incidents.length} open incident${incidents.length > 1 ? "s" : ""}: ${count("gcp")} on Google Cloud, ${count("azure")} on Azure`
       : "Every resource is healthy";
-  const maxCloud = Math.max(cost("gcp"), cost("azure"), 1);
 
   return (
     <div className="space-y-10">
-      <section className="space-y-4">
-        <p className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">Estate · Lumen Retail</p>
-        <h1 className="max-w-4xl text-3xl font-extrabold tracking-tight text-balance sm:text-5xl">{headline}</h1>
+      <section className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-1.5">
+          <p className="text-sm font-medium text-primary">Cloud Pulse · Lumen Retail (sample estate)</p>
+          <h1 className="max-w-3xl text-2xl font-semibold tracking-tight text-balance sm:text-3xl">{headline}</h1>
+        </div>
         <div className="flex flex-wrap gap-2">
           {incidents.length > 0 && (
             <Button render={<Link href="/troubleshoot" />} nativeButton={false}>Work the incidents</Button>
           )}
-          <Button variant="outline" render={<Link href="/provision" />} nativeButton={false}>Provision something</Button>
+          <Button variant="outline" render={<Link href="/provision?mode=resource" />} nativeButton={false}>Maintenance request</Button>
+          <Button variant="outline" render={<Link href="/provision?mode=project" />} nativeButton={false}>New project</Button>
         </div>
       </section>
 
-      <dl className="grid grid-cols-2 border-y sm:grid-cols-4">
+      <dl className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 xl:grid-cols-4">
         {[
-          ["Resources", String(resources.length)],
-          ["Monthly run-rate", money(cost())],
-          ["Open incidents", String(incidents.length)],
-          ["Error budget over half spent", String(atRisk.length)],
-        ].map(([k, v], i) => (
-          <div key={k} className={cn("px-1 py-4 sm:px-4", i > 0 && "sm:border-l", i % 2 === 1 && "border-l sm:border-l", i > 1 && "border-t sm:border-t-0")}>
-            <dt className="text-sm text-muted-foreground">{k}</dt>
-            <dd className="text-3xl font-bold">{loading ? "–" : v}</dd>
+          { k: "Resources", v: String(resources.length), note: `${resources.filter((r) => r.cloud === "gcp").length} Google Cloud · ${resources.filter((r) => r.cloud === "azure").length} Azure`, icon: Boxes, tone: "text-primary bg-primary/10" },
+          { k: "Monthly run-rate", v: money(cost()), note: "List prices, before discounts", icon: Wallet, tone: "text-cyan-600 bg-cyan-500/10 dark:text-cyan-400" },
+          { k: "Open incidents", v: String(incidents.length), note: incidents.length ? `${incidents.filter((r) => r.status === "failing" || r.status === "failed").length} failing, ${incidents.filter((r) => r.status === "degraded").length} degraded` : "All clear", icon: AlertTriangle, tone: incidents.length ? "text-brick bg-brick/10" : "text-success bg-success/10" },
+          { k: "SLOs at risk", v: String(atRisk.length), note: "Over half the error budget spent", icon: Gauge, tone: atRisk.length ? "text-ochre bg-ochre/10" : "text-success bg-success/10" },
+        ].map((m) => (
+          <div key={m.k} className="flex items-start gap-3 border bg-card p-4">
+            <span className={cn("grid size-10 shrink-0 place-items-center rounded-lg", m.tone)} aria-hidden><m.icon className="size-5" /></span>
+            <div className="min-w-0">
+              <dt className="text-sm text-muted-foreground">{m.k}</dt>
+              <dd className="text-2xl font-semibold tracking-tight sm:text-[28px]">{loading ? "–" : m.v}</dd>
+              <dd className="text-xs text-muted-foreground">{loading ? "" : m.note}</dd>
+            </div>
           </div>
         ))}
       </dl>
 
+      {!loading && resources.length > 0 && (
+        <div className="grid gap-4 xl:grid-cols-3 [&>*]:min-w-0">
+          <RunRateTrend resources={resources} />
+          <HealthDonut resources={resources} />
+        </div>
+      )}
+
       <div className="grid gap-8 lg:grid-cols-2">
         {(["gcp", "azure"] as Cloud[]).map((c) => (
           <section key={c} aria-labelledby={`h-${c}`} className="space-y-3">
-            <header className="flex items-baseline justify-between gap-3 border-b-2 border-foreground pb-2">
-              <h2 id={`h-${c}`} className="text-xl font-bold">{CLOUD_LABEL[c]}</h2>
+            <header className="flex items-baseline justify-between gap-3 border-b pb-2">
+              <h2 id={`h-${c}`} className="text-lg font-semibold">{CLOUD_LABEL[c]}</h2>
               <span className="text-sm text-muted-foreground">{SCOPE[c]}</span>
             </header>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -101,9 +116,9 @@ export default function EstatePage() {
         ))}
       </div>
 
-      <div className="grid gap-8 lg:grid-cols-[2fr_1fr]">
+      <div className="grid gap-8 lg:grid-cols-[2fr_1fr] [&>*]:min-w-0">
         <section aria-labelledby="slo-h" className="space-y-3">
-          <h2 id="slo-h" className="text-xl font-bold">Service levels, last 30 days</h2>
+          <h2 id="slo-h" className="text-lg font-semibold">Service levels, last 30 days</h2>
           <div className="border bg-card">
             <Table>
               <TableHeader>
@@ -124,8 +139,8 @@ export default function EstatePage() {
                       <TableCell className="text-right tabular-nums">{s.avail}%</TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">
-                          <div className="h-2 flex-1 bg-muted" aria-hidden>
-                            <div className={cn("h-full bg-foreground/70", s.used >= 1 && "bg-brick", s.used >= 0.5 && s.used < 1 && "bg-ochre")} style={{ width: `${s.used * 100}%` }} />
+                          <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden>
+                            <div className={cn("h-full bg-primary", s.used >= 1 && "bg-brick", s.used >= 0.5 && s.used < 1 && "bg-ochre")} style={{ width: `${s.used * 100}%` }} />
                           </div>
                           <span className="w-10 text-right text-sm tabular-nums">{Math.round(s.used * 100)}%</span>
                         </div>
@@ -138,23 +153,7 @@ export default function EstatePage() {
           </div>
         </section>
 
-        <section aria-labelledby="cost-h" className="space-y-3">
-          <h2 id="cost-h" className="text-xl font-bold">Spend by cloud</h2>
-          <div className="space-y-4 border bg-card p-4">
-            {(["gcp", "azure"] as Cloud[]).map((c) => (
-              <div key={c} className="space-y-1">
-                <div className="flex justify-between text-sm">
-                  <span>{CLOUD_LABEL[c]}</span>
-                  <span className="font-semibold tabular-nums">{money(cost(c))}/mo</span>
-                </div>
-                <div className="h-3 bg-muted" aria-hidden>
-                  <div className="h-full bg-foreground" style={{ width: `${(cost(c) / maxCloud) * 100}%` }} />
-                </div>
-              </div>
-            ))}
-            <p className="text-sm text-muted-foreground">List prices for the sizes shown; no discounts or egress.</p>
-          </div>
-        </section>
+        {!loading && resources.length > 0 && <SpendDonut resources={resources} />}
       </div>
 
       <ResourceDialog res={open} onOpenChange={(o) => !o && setOpenId(null)} />

@@ -56,7 +56,7 @@ async def run(raw: dict) -> AsyncIterator[dict]:
     yield ev(3, "done", f"{label} created")
     yield ev(4, "run")
     await asyncio.sleep(0.4)
-    yield ev(4, "done", f'Tagged env={s["env"]}, managed-by=meridian')
+    yield ev(4, "done", f'Tagged env={s["env"]}, managed-by=r-cloud-ai')
     yield ev(5, "run")
     await asyncio.sleep(0.6)
     r = await store.patch(rid, {"status": "healthy"})
@@ -65,10 +65,10 @@ async def run(raw: dict) -> AsyncIterator[dict]:
     yield {"result": {"ok": True, "res": r, "cli": cli(r), "terraform": terraform(r)}}
 
 
-def local_plan(text: str, resources: list[dict]) -> dict:
+def local_plan(text: str, resources: list[dict], target: dict | None = None) -> dict:
     """Keyword planner used when Claude is not configured. Mirrors the agent's output shape."""
     t = f" {text.lower()} "
-    cloud = "azure" if re.search(r"azure|microsoft|\baks\b|app service|vnet|storage account", t) else "gcp"
+    cloud = target["cloud"] if target else "azure" if re.search(r"azure|microsoft|\baks\b|app service|vnet|storage account", t) else "gcp"
     kind = ("k8s" if re.search(r"gke|\baks\b|kubernetes|k8s|cluster", t) else "sql" if re.search(r"sql|database|postgres|\bdb\b", t)
             else "storage" if re.search(r"bucket|storage|blob|static site|backup", t)
             else "serverless" if re.search(r"cloud run|app service|web ?app|serverless|\bapi\b", t)
@@ -102,7 +102,9 @@ def local_plan(text: str, resources: list[dict]) -> dict:
     why = f'Read from your request: {k["label"]}, {env}, {region}.'
     need = vcpu(spec)
     q = quota_use(resources, cloud, region, need)
-    if need and q["after"] > q["limit"]:
+    if target:
+        why += f' Planned for {target["id"]}; nothing is created until you apply the Terraform.'
+    elif need and q["after"] > q["limit"]:
         alts = [g for g in regs if quota_use(resources, cloud, g, need)["after"] <= quota_use(resources, cloud, g, need)["limit"]]
         if alts:
             spec["region"] = alts[0]

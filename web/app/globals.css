@@ -8,11 +8,12 @@
   --color-brick: var(--brick);
   --color-ochre: var(--ochre);
   --color-ink: var(--ink);
+  --color-success: var(--success);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-schibsted);
+  --font-sans: var(--font-inter);
   --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-schibsted);
+  --font-heading: var(--font-inter);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -52,78 +53,92 @@
 }
 
 :root {
-  --background: #e7e4df;
-  --foreground: #151311;
+  --background: #f5f7fb;
+  --foreground: #0f172a;
   --card: #ffffff;
-  --card-foreground: #151311;
+  --card-foreground: #0f172a;
   --popover: #ffffff;
-  --popover-foreground: #151311;
-  --primary: #151311;
-  --primary-foreground: #efebe4;
-  --secondary: #f3f1ed;
-  --secondary-foreground: #151311;
-  --muted: #f3f1ed;
-  --muted-foreground: #5f5a52;
-  --accent: #f3f1ed;
-  --accent-foreground: #151311;
-  --destructive: #c8371e;
-  --border: #cdc8bf;
-  --input: #b9b3a9;
-  --ring: #c8371e;
-  --chart-1: #151311;
-  --chart-2: #c8371e;
-  --chart-3: #9a6200;
-  --chart-4: #5f5a52;
-  --chart-5: #cdc8bf;
-  --radius: 0.375rem;
-  --brick: #c8371e;
-  --ochre: #9a6200;
-  --ink: #151311;
-  --sidebar: #f3f1ed;
-  --sidebar-foreground: #151311;
-  --sidebar-primary: #151311;
-  --sidebar-primary-foreground: #efebe4;
-  --sidebar-accent: #e7e4df;
-  --sidebar-accent-foreground: #151311;
-  --sidebar-border: #cdc8bf;
-  --sidebar-ring: #c8371e;
+  --popover-foreground: #0f172a;
+  --primary: #2563eb;
+  --primary-foreground: #ffffff;
+  --secondary: #f1f5f9;
+  --secondary-foreground: #0f172a;
+  --muted: #f1f5f9;
+  --muted-foreground: #5b6b82;
+  --accent: #eff6ff;
+  --accent-foreground: #1e3a8a;
+  --destructive: #dc2626;
+  --border: #e2e8f0;
+  --input: #cbd5e1;
+  --ring: #2563eb;
+  --chart-1: #2563eb;
+  --chart-2: #06b6d4;
+  --chart-3: #d97706;
+  --chart-4: #64748b;
+  --chart-5: #cbd5e1;
+  --radius: 0.625rem;
+  --brick: #dc2626;
+  --ochre: #d97706;
+  --success: #16a34a;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --ink: #0b1220;
+  --sidebar: #0b1220;
+  --sidebar-foreground: #e2e8f0;
+  --sidebar-primary: #38bdf8;
+  --sidebar-primary-foreground: #0b1220;
+  --sidebar-accent: #172033;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #1e293b;
+  --sidebar-ring: #38bdf8;
 }
 
 .dark {
-  --background: #171513;
-  --foreground: #efebe4;
-  --card: #221f1c;
-  --card-foreground: #efebe4;
-  --popover: #221f1c;
-  --popover-foreground: #efebe4;
-  --primary: #efebe4;
-  --primary-foreground: #151311;
-  --secondary: #1c1a17;
-  --secondary-foreground: #efebe4;
-  --muted: #1c1a17;
-  --muted-foreground: #a9a298;
-  --accent: #2a2622;
-  --accent-foreground: #efebe4;
-  --destructive: #ec6247;
-  --border: #3b352f;
-  --input: #4a433c;
-  --ring: #ec6247;
-  --chart-1: #efebe4;
-  --chart-2: #ec6247;
-  --chart-3: #e2a540;
-  --chart-4: #a9a298;
-  --chart-5: #3b352f;
-  --brick: #ec6247;
-  --ochre: #e2a540;
-  --ink: #0e0d0c;
-  --sidebar: #1c1a17;
-  --sidebar-foreground: #efebe4;
-  --sidebar-primary: #efebe4;
-  --sidebar-primary-foreground: #151311;
-  --sidebar-accent: #2a2622;
-  --sidebar-accent-foreground: #efebe4;
-  --sidebar-border: #3b352f;
-  --sidebar-ring: #ec6247;
+  --background: #0a0f1c;
+  --foreground: #e5e9f0;
+  --card: #111827;
+  --card-foreground: #e5e9f0;
+  --popover: #111827;
+  --popover-foreground: #e5e9f0;
+  --primary: #3b82f6;
+  --primary-foreground: #ffffff;
+  --secondary: #1e293b;
+  --secondary-foreground: #e5e9f0;
+  --muted: #1e293b;
+  --muted-foreground: #94a3b8;
+  --accent: #172554;
+  --accent-foreground: #dbeafe;
+  --destructive: #f87171;
+  --border: #1f2a3d;
+  --input: #334155;
+  --ring: #3b82f6;
+  --chart-1: #3b82f6;
+  --chart-2: #22d3ee;
+  --chart-3: #fbbf24;
+  --chart-4: #94a3b8;
+  --chart-5: #334155;
+  --brick: #f87171;
+  --ochre: #fbbf24;
+  --success: #4ade80;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --ink: #050913;
+  --sidebar: #050913;
+  --sidebar-foreground: #e2e8f0;
+  --sidebar-primary: #38bdf8;
+  --sidebar-primary-foreground: #050913;
+  --sidebar-accent: #111a2c;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #1e293b;
+  --sidebar-ring: #38bdf8;
 }
 
 @layer base {
@@ -139,26 +154,80 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not(.light) {
-    --background: #171513;
-    --foreground: #efebe4;
-    --card: #221f1c;
-    --card-foreground: #efebe4;
-    --popover: #221f1c;
-    --popover-foreground: #efebe4;
-    --primary: #efebe4;
-    --primary-foreground: #151311;
-    --secondary: #1c1a17;
-    --muted: #1c1a17;
-    --muted-foreground: #a9a298;
-    --accent: #2a2622;
-    --border: #3b352f;
-    --input: #4a433c;
-    --brick: #ec6247;
-    --ochre: #e2a540;
-    --ink: #0e0d0c;
+    --background: #0a0f1c;
+    --foreground: #e5e9f0;
+    --card: #111827;
+    --card-foreground: #e5e9f0;
+    --popover: #111827;
+    --popover-foreground: #e5e9f0;
+    --primary: #3b82f6;
+    --primary-foreground: #ffffff;
+    --secondary: #1e293b;
+    --secondary-foreground: #e5e9f0;
+    --muted: #1e293b;
+    --muted-foreground: #94a3b8;
+    --accent: #172554;
+    --accent-foreground: #dbeafe;
+    --destructive: #f87171;
+    --border: #1f2a3d;
+    --input: #334155;
+    --ring: #3b82f6;
+    --chart-1: #3b82f6;
+    --chart-2: #22d3ee;
+    --chart-3: #fbbf24;
+    --chart-4: #94a3b8;
+    --chart-5: #334155;
+    --brick: #f87171;
+    --ochre: #fbbf24;
+    --success: #4ade80;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --series-5: #e24d8b;
+    --series-6: #0aac23;
+    --ink: #050913;
+    --sidebar: #050913;
+    --sidebar-foreground: #e2e8f0;
+    --sidebar-primary: #38bdf8;
+    --sidebar-primary-foreground: #050913;
+    --sidebar-accent: #111a2c;
+    --sidebar-accent-foreground: #ffffff;
+    --sidebar-border: #1e293b;
+    --sidebar-ring: #38bdf8;
   }
+}
+
+/* Cards: every bordered card surface gets the same radius and soft shadow. */
+@layer components {
+  .border.bg-card { border-radius: var(--radius); box-shadow: 0 1px 2px rgb(15 23 42 / 0.05), 0 1px 3px rgb(15 23 42 / 0.04); }
 }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Login page motion. All of it stops under prefers-reduced-motion (rule above). */
+@keyframes rca-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+@keyframes rca-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes rca-flow { to { stroke-dashoffset: -32; } }
+@keyframes rca-twinkle { 0%, 100% { opacity: 0.25; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1.1); } }
+@keyframes rca-drift { 0%, 100% { transform: translate(0, 0) scale(1); } 50% { transform: translate(40px, 30px) scale(1.12); } }
+@keyframes rca-fade-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes rca-grid { to { background-position: 0 40px; } }
+.rca-float { animation: rca-float 6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.rca-bob { animation: rca-bob 4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.rca-bob-late { animation: rca-bob 4s ease-in-out 1.6s infinite; transform-box: fill-box; transform-origin: center; }
+.rca-flow { animation: rca-flow 1.6s linear infinite; }
+.rca-twinkle { animation: rca-twinkle 3s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.rca-twinkle-late { animation: rca-twinkle 3s ease-in-out 1.3s infinite; transform-box: fill-box; transform-origin: center; }
+.rca-drift { animation: rca-drift 14s ease-in-out infinite; }
+.rca-drift-late { animation: rca-drift 18s ease-in-out -6s infinite reverse; }
+.rca-fade-up { animation: rca-fade-up 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.rca-grid {
+  background-image: linear-gradient(rgb(148 163 184 / 0.07) 1px, transparent 1px), linear-gradient(90deg, rgb(148 163 184 / 0.07) 1px, transparent 1px);
+  background-size: 40px 40px;
+  mask-image: radial-gradient(ellipse at 50% 40%, black 30%, transparent 75%);
+  animation: rca-grid 6s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) { .rca-packets { display: none; } }

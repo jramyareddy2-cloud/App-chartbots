@@ -1,4 +1,4 @@
-# Meridian sample estate on Azure: B1s VM (free 12 months on free accounts), F1 App Service (free),
+# R-Cloud-AI sample estate on Azure: B1s VM (free 12 months on free accounts), F1 App Service (free),
 # small Standard_LRS storage account. Works with Terraform >= 1.6 and OpenTofu >= 1.6:
 #   az login
 #   tofu init && tofu apply -var subscription_id=YOUR_SUBSCRIPTION_ID     (or terraform ...)
@@ -28,7 +28,7 @@ provider "azurerm" {
 }
 
 locals {
-  tags = { managed-by = "meridian", env = "dev" }
+  tags = { managed-by = "r-cloud-ai", env = "dev" }
 }
 
 resource "random_string" "suffix" {
@@ -38,7 +38,7 @@ resource "random_string" "suffix" {
 }
 
 resource "azurerm_resource_group" "rg" {
-  name     = "rg-meridian-demo"
+  name     = "rg-r-cloud-ai-demo"
   location = var.location
   tags     = local.tags
 }
@@ -129,7 +129,7 @@ resource "azurerm_linux_virtual_machine" "jump" {
 }
 
 resource "azurerm_storage_account" "logs" {
-  name                            = "meridianlogs${random_string.suffix.result}"
+  name                            = "rcloudailogs${random_string.suffix.result}"
   resource_group_name             = azurerm_resource_group.rg.name
   location                        = azurerm_resource_group.rg.location
   account_tier                    = "Standard"

@@ -3,12 +3,14 @@
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import { ArrowRight, CircleCheckBig, ClipboardCheck, FileText, ListChecks, Loader2, Search, Stethoscope } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { A2SurfaceView } from "@/components/a2ui/surface";
 import { apply, setPath, type Surfaces } from "@/components/a2ui/model";
 import { A2Inspector } from "@/components/a2ui-inspector";
 import { StatusPill } from "@/components/status-pill";
+import { FlowSteps, PageBanner } from "@/components/page-banner";
+import { Button } from "@/components/ui/button";
 import { useApp } from "@/components/app-provider";
 import { api } from "@/lib/api";
 import { CLOUD_LABEL, ago } from "@/lib/estate";
@@ -16,7 +18,7 @@ import { cn } from "@/lib/utils";
 import type { RunbookState, UserAction } from "@/lib/types";
 
 function Troubleshoot() {
-  const { resources, catalog, health, refresh, logA2 } = useApp();
+  const { resources, events, catalog, health, refresh, logA2 } = useApp();
   const params = useSearchParams();
   const router = useRouter();
   const [state, setState] = React.useState<RunbookState | null>(null);
@@ -51,6 +53,10 @@ function Troubleshoot() {
 
   async function onAction(a: UserAction) {
     logA2("out", [{ userAction: a }]);
+    if (a.name === "dismiss") {
+      setSurfaces(({ diagnose: _d, ...rest }) => { void _d; return rest; });
+      return;
+    }
     if (!state) return;
     if (a.name === "close") {
       setState(null);
@@ -89,23 +95,28 @@ function Troubleshoot() {
   }
 
   const active = state ? resources.find((r) => r.id === state.res_id) : null;
+  const sevOf = (r: (typeof incidents)[number]) => runbooks[r.incident!.rb]?.sev ?? "SEV3";
+  const sev1 = incidents.filter((r) => sevOf(r) === "SEV1").length;
+  const urgent = [...incidents].sort((a, b) => sevOf(a).localeCompare(sevOf(b)) || a.incident!.opened - b.incident!.opened)[0];
+  const fixes = events.filter((e) => e.mttr);
+  const mttr = fixes.length ? Math.round(fixes.reduce((a, e) => a + (e.mttr ?? 0), 0) / fixes.length / 60000) : null;
+  const pick = (id: string) => { started.current = id; router.replace(`/troubleshoot?res=${encodeURIComponent(id)}`); start(id); };
 
   return (
     <div className="space-y-8">
-      <section className="max-w-3xl space-y-3">
-        <p className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">Troubleshoot · scripted runbooks</p>
-        <h1 className="text-3xl font-extrabold tracking-tight text-balance sm:text-5xl">
-          {incidents.length ? `${incidents.length} incident${incidents.length > 1 ? "s" : ""} waiting` : "No open incidents"}
-        </h1>
-        <p className="text-muted-foreground">
-          Each runbook runs the same checks in the same order every time, driven by a LangGraph state machine on the server.
-          You choose the fix; Claude can be asked for a second opinion{health?.claude ? "" : " once ANTHROPIC_API_KEY is set"}.
-        </p>
-      </section>
+      <PageBanner eyebrow="Troubleshoot · scripted runbooks" icon={Stethoscope}
+        title={incidents.length ? `${incidents.length} incident${incidents.length > 1 ? "s" : ""} waiting` : "No open incidents"}
+        text={<>Each runbook runs the same checks in the same order every time, driven by a LangGraph state machine. You choose the fix; Claude can give a second opinion{health?.claude ? "" : " once ANTHROPIC_API_KEY is set"}.</>}
+        stats={[
+          { label: "Open incidents", value: incidents.length, tone: incidents.length ? "warn" : "ok" },
+          { label: "SEV1", value: sev1, tone: sev1 ? "bad" : "ok" },
+          { label: "Runbooks", value: Object.keys(runbooks).length },
+          { label: "Resolved · avg time", value: fixes.length ? `${fixes.length} · ${mttr} min` : "0" },
+        ]} />
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)]">
         <aside className="space-y-3" aria-labelledby="inc-h">
-          <h2 id="inc-h" className="text-lg font-bold">Open incidents</h2>
+          <h2 id="inc-h" className="text-lg font-semibold">Open incidents</h2>
           {incidents.length ? (
             <ul className="space-y-2">
               {incidents.map((r) => {
@@ -113,9 +124,9 @@ function Troubleshoot() {
                 const on = state?.res_id === r.id;
                 return (
                   <li key={r.id}>
-                    <button type="button" disabled={busy} onClick={() => { started.current = r.id; router.replace(`/troubleshoot?res=${encodeURIComponent(r.id)}`); start(r.id); }}
+                    <button type="button" disabled={busy} onClick={() => pick(r.id)}
                       aria-current={on || undefined}
-                      className={cn("w-full space-y-1 border bg-card p-3 text-left hover:border-foreground", on && "border-foreground ring-1 ring-foreground", r.status === "failing" || r.status === "failed" ? "border-l-4 border-l-brick" : "border-l-4 border-l-ochre")}>
+                      className={cn("w-full space-y-1 border bg-card p-3 text-left hover:border-primary", on && "border-primary ring-1 ring-primary", r.status === "failing" || r.status === "failed" ? "border-l-4 border-l-brick" : "border-l-4 border-l-ochre")}>
                       <span className="flex items-center justify-between gap-2">
                         <span className="font-semibold">{rb?.title ?? r.incident!.rb}</span>
                         <span className="text-xs font-bold">{rb?.sev}</span>
@@ -143,12 +154,34 @@ function Troubleshoot() {
           {surfaces.runbook?.root ? (
             <A2SurfaceView surface={surfaces.runbook} busy={busy} onAction={onAction} onChange={onChange} />
           ) : !busy ? (
-            <div className="grid min-h-48 place-items-center border border-dashed p-8 text-center text-muted-foreground">
-              Pick an incident to run its runbook.
+            <div className="border bg-card p-6">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary" aria-hidden><Stethoscope className="size-5" /></span>
+                  <div>
+                    <h2 className="text-lg font-semibold">Pick an incident to run its runbook</h2>
+                    <p className="text-sm text-muted-foreground">Or start with the most urgent one.</p>
+                  </div>
+                </div>
+                {urgent && (
+                  <Button onClick={() => pick(urgent.id)}>
+                    Start: {runbooks[urgent.incident!.rb]?.title ?? urgent.name} ({sevOf(urgent)})<ArrowRight />
+                  </Button>
+                )}
+              </div>
+              <FlowSteps className="mt-6" steps={[
+                { icon: Search, title: "Confirm the symptom", text: "Reads metrics and logs to prove the alert is real." },
+                { icon: ListChecks, title: "Collect evidence", text: "Runs the same checks every time and shows each command and output." },
+                { icon: ClipboardCheck, title: "Choose a fix", text: "Two or more options with their trade-offs. Nothing runs until you pick." },
+                { icon: CircleCheckBig, title: "Verify and write up", text: "Checks the fix worked, closes the incident and drafts a postmortem." },
+              ]} />
+              <p className="mt-6 flex items-center gap-2 border-t pt-4 text-sm text-muted-foreground">
+                <FileText className="size-4" aria-hidden /> Postmortems land on the Activity page.
+              </p>
             </div>
           ) : null}
           {surfaces.diagnose?.root && (
-            <div className="border-l-4 border-foreground pl-4">
+            <div className="border-l-4 border-primary pl-4">
               <A2SurfaceView surface={surfaces.diagnose} busy={busy} onAction={onAction} onChange={onChange} />
             </div>
           )}

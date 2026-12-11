@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Meridian: seed a small, low-cost sample estate in a new Azure subscription.
+# R-Cloud-AI: seed a small, low-cost sample estate in a new Azure subscription.
 # Run in Azure Cloud Shell (Bash).  Usage:  bash seed-azure.sh        (create)
 #                                          bash seed-azure.sh down   (delete everything it made)
 # Uses B1s (750 free hours a month for 12 months on free accounts), an F1 (free)
 # App Service plan and a small Standard_LRS storage account.
 set -euo pipefail
 
-RG="rg-meridian-demo"
+RG="rg-r-cloud-ai-demo"
 LOC="${LOC:-eastus}"
 SUFFIX="$(az account show --query id -o tsv | tr -d '-' | cut -c1-8)"
-STORAGE="meridianlogs${SUFFIX}"
+STORAGE="rcloudailogs${SUFFIX}"
 WEBAPP="storefront-web-${SUFFIX}"
-TAGS="managed-by=meridian env=dev"
+TAGS="managed-by=r-cloud-ai env=dev"
 
 if [[ "${1:-}" == "down" ]]; then
   az group delete -n "$RG" --yes --no-wait

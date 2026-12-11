@@ -1,7 +1,7 @@
 import type { Resource } from "./types";
 
 export const CLOUD_LABEL = { gcp: "Google Cloud", azure: "Azure" } as const;
-export const SCOPE = { gcp: "Project lumen-retail-prod", azure: "Resource group rg-meridian" } as const;
+export const SCOPE = { gcp: "Project lumen-retail-prod", azure: "Resource group rg-r-cloud-ai" } as const;
 export const STATUS_LABEL: Record<string, string> = {
   healthy: "Healthy",
   degraded: "Degraded",

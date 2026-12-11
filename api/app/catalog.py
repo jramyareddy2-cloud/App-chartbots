@@ -66,6 +66,16 @@ def cost(r: dict) -> int:
     return round(price + k.get("fixed", 0))
 
 
+_QUOTA_DEFAULT = {c: dict(v) for c, v in QUOTA.items()}
+
+
+def reset_quota() -> None:
+    """Undo quota increases granted by the quota runbook (sandbox reset)."""
+    for c, v in _QUOTA_DEFAULT.items():
+        QUOTA[c].clear()
+        QUOTA[c].update(v)
+
+
 def quota_use(resources: list[dict], cloud: str, region: str, extra: int = 0) -> dict:
     used = sum(vcpu(r) for r in resources if r["cloud"] == cloud and r["region"] == region and r.get("status") != "failed")
     return {"used": used, "limit": QUOTA.get(cloud, {}).get(region, 0), "after": used + extra}

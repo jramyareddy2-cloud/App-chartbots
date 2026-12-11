@@ -20,6 +20,9 @@ interface AppState {
   refresh: () => Promise<void>;
   a2log: A2LogEntry[];
   logA2: (dir: "in" | "out", msgs: (A2Message | { userAction: UserAction })[]) => void;
+  /** Operator passcode for live cloud calls. Kept in memory only, never stored. */
+  operatorToken: string;
+  setOperatorToken: (t: string) => void;
 }
 
 const Ctx = React.createContext<AppState | null>(null);
@@ -32,6 +35,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [a2log, setA2log] = React.useState<A2LogEntry[]>([]);
+  const [operatorToken, setOperatorToken] = React.useState("");
   const seq = React.useRef(0);
 
   const refresh = React.useCallback(async () => {
@@ -60,8 +64,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const value = React.useMemo(
-    () => ({ resources, events, health, catalog, loading, error, refresh, a2log, logA2 }),
-    [resources, events, health, catalog, loading, error, refresh, a2log, logA2],
+    () => ({ resources, events, health, catalog, loading, error, refresh, a2log, logA2, operatorToken, setOperatorToken }),
+    [resources, events, health, catalog, loading, error, refresh, a2log, logA2, operatorToken],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
