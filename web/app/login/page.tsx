@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { Cloud, ShieldCheck, Sparkles, Wrench } from "lucide-react";
 import { CloudArt } from "@/components/cloud-art";
+import Link from "next/link";
 import { LoginForm } from "@/components/login-form";
+import { SignupForm } from "@/components/signup-form";
+import { accountsReady } from "@/lib/accounts";
 import { RotatingHeadline } from "@/components/login-showcase";
 import { Logo, LogoMark } from "@/components/logo";
 import { authConfigured, safeNext } from "@/lib/session";
@@ -15,9 +18,11 @@ const POINTS = [
   { icon: ShieldCheck, text: "Safe by default: every plan stops for your review" },
 ];
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; mode?: string }> }) {
   // After sign-in you land on the introduction, unless you were sent here from another page.
-  const asked = (await searchParams).next;
+  const sp = await searchParams;
+  const asked = sp.next;
+  const signup = sp.mode === "signup";
   const next = asked ? safeNext(asked) : "/welcome";
   const ready = authConfigured();
   return (
@@ -62,13 +67,18 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           </div>
 
           <div className="rca-fade-up space-y-1.5" style={{ animationDelay: "150ms" }}>
-            <h2 className="text-[28px] font-semibold tracking-tight">Welcome</h2>
-            <p className="text-muted-foreground">Sign in to your cloud operations console.</p>
+            <h2 className="text-[28px] font-semibold tracking-tight">{signup ? "Create an account" : "Welcome"}</h2>
+            <p className="text-muted-foreground">{signup ? "Request access to the cloud operations console." : "Sign in to your cloud operations console."}</p>
           </div>
 
           <div className="rca-fade-up rounded-2xl border bg-card p-6 shadow-[0_10px_40px_-12px_rgb(37_99_235/0.25)]" style={{ animationDelay: "250ms" }}>
-            <LoginForm next={next} ready={ready} />
+            {signup ? <SignupForm ready={accountsReady()} /> : <LoginForm next={next} ready={ready} />}
           </div>
+          <p className="rca-fade-up text-center text-sm text-muted-foreground" style={{ animationDelay: "300ms" }}>
+            {signup
+              ? <>Already have an account? <Link href="/login" className="font-medium text-primary hover:underline">Sign in</Link></>
+              : <>New here? <Link href="/login?mode=signup" className="font-medium text-primary hover:underline">Create an account</Link></>}
+          </p>
 
           <p className="rca-fade-up rounded-lg border bg-card p-3.5 text-[13px] text-muted-foreground" style={{ animationDelay: "350ms" }}>
             This signs you in to R-Cloud-AI only. Your Google Cloud and Azure accounts are connected later, when you create a project in Live mode.

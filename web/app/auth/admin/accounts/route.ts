@@ -1,0 +1,48 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { SESSION_COOKIE, verifySession } from "@/lib/session";
+import { accountsBackend, accountsReady, deleteAccount, getAccount, listAccounts, saveAccount } from "@/lib/accounts";
+import { hashPassword, isAdmin } from "@/lib/users";
+
+export const runtime = "nodejs";
+
+async function admin(req: NextRequest) {
+  const s = await verifySession(req.cookies.get(SESSION_COOKIE)?.value);
+  return s && isAdmin(s.email) ? s.email : null;
+}
+
+/* GET: every self-service account (never the password hashes). Administrators only. */
+export async function GET(req: NextRequest) {
+  if (!(await admin(req))) return NextResponse.json({ detail: "Administrators only." }, { status: 403 });
+  const list = accountsReady() ? await listAccounts() : [];
+  return NextResponse.json({
+    ready: accountsReady(), backend: accountsBackend(),
+    accounts: list.map((a) => ({ email: a.email, name: a.name, status: a.status, created: a.created, approved_by: a.approved_by, approved_at: a.approved_at })),
+  }, { headers: { "cache-control": "no-store" } });
+}
+
+/* POST {email, action: approve | disable | delete | reset, password?}. Administrators only. */
+export async function POST(req: NextRequest) {
+  const me = await admin(req);
+  if (!me) return NextResponse.json({ detail: "Administrators only." }, { status: 403 });
+  const b = (await req.json().catch(() => ({}))) as { email?: string; action?: string; password?: string };
+  const a = b.email ? await getAccount(b.email) : null;
+  if (!a) return NextResponse.json({ detail: "No such account." }, { status: 404 });
+  switch (b.action) {
+    case "approve":
+      await saveAccount({ ...a, status: "approved", approved_by: me, approved_at: Date.now() });
+      break;
+    case "disable":
+      await saveAccount({ ...a, status: "disabled" });
+      break;
+    case "delete":
+      await deleteAccount(a.email);
+      break;
+    case "reset":
+      if (typeof b.password !== "string" || b.password.length < 10) return NextResponse.json({ detail: "Use a password of at least 10 characters." }, { status: 422 });
+      await saveAccount({ ...a, pw: await hashPassword(b.password) });
+      break;
+    default:
+      return NextResponse.json({ detail: "Unknown action." }, { status: 400 });
+  }
+  return NextResponse.json({ ok: true });
+}

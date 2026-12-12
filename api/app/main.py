@@ -256,6 +256,20 @@ async def project_options() -> dict:
     return projects.options()
 
 
+@app.get("/api/projects/orgs")
+async def project_orgs() -> dict:
+    """Google Cloud organizations the signed-in account can see (Live sign-in only; never the server's own credentials)."""
+    if not projects.user_token("gcp"):
+        return {"signed_in": False, "orgs": []}
+    try:
+        r = await projects._gcp("POST", "https://cloudresourcemanager.googleapis.com/v3/organizations:search", {"pageSize": 50})
+    except projects.CloudError as e:
+        return {"signed_in": True, "orgs": [], "error": str(e)}
+    orgs = [{"id": o["name"].split("/", 1)[1], "name": o.get("displayName") or o["name"], "state": o.get("state")}
+            for o in r.get("organizations", []) if o.get("name", "").startswith("organizations/")]
+    return {"signed_in": True, "orgs": [o for o in orgs if o["state"] in (None, "ACTIVE")]}
+
+
 @app.get("/api/projects/tree")
 async def project_tree() -> dict:
     return {"projects": await store.projects()}

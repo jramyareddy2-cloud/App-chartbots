@@ -152,6 +152,10 @@ export function NewProject() {
   // Live mode: the person signs in to the cloud in a popup; the site keeps the token in an encrypted cookie.
   const [signin, setSignin] = React.useState<Record<Cloud, CloudSignIn> | null>(null);
   const [signingIn, setSigningIn] = React.useState(false);
+  const signinFor = React.useRef<"live" | "orgs">("live");
+  const [orgs, setOrgs] = React.useState<{ id: string; name: string }[] | null>(null);
+  const [orgErr, setOrgErr] = React.useState<string | null>(null);
+  const [manualOrg, setManualOrg] = React.useState(false);
   const loadSignin = React.useCallback(async () => {
     const [st, o] = await Promise.all([api.cloudStatus().catch(() => null), api.projectOptions().catch(() => null)]);
     if (st) setSignin(st);
@@ -169,7 +173,7 @@ export function NewProject() {
       if (last && at - last < 3000) return; // the same result can arrive on more than one channel
       last = at;
       setSigningIn(false);
-      if (d.ok) loadSignin().then(() => { setMode("live"); toast.success(d.message); });
+      if (d.ok) loadSignin().then(() => { if (signinFor.current === "live") setMode("live"); toast.success(d.message); });
       else toast.error(d.message);
     }
     let ch: BroadcastChannel | null = null;
@@ -186,8 +190,25 @@ export function NewProject() {
   const me = signin?.[spec.cloud];
   const connected = !!me?.connected;
   const needPasscode = mode === "live" && !connected;
-  function chooseLive() {
-    if (connected) return setMode("live");
+  const gcpSignedIn = !!signin?.gcp.connected;
+  React.useEffect(() => {
+    if (!gcpSignedIn) { setOrgs(null); setOrgErr(null); return; }
+    api.gcpOrgs().then((r) => {
+      setOrgs(r.orgs); setOrgErr(r.error ?? null);
+      // One organization: use it by default, so projects land in its env / app folders.
+      // "No organization" stays available in the drop-down.
+      if (r.orgs.length === 1) setSpec((sp) => (sp.cloud === "gcp" && !sp.org_id
+        ? { ...sp, org_id: r.orgs[0].id, org: r.orgs[0].name.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30) }
+        : sp));
+    }).catch(() => setOrgErr("Could not list organizations."));
+  }, [gcpSignedIn, spec.cloud]);
+  function pickOrg(o: { id: string; name: string } | null) {
+    set("org_id", o ? o.id : "");
+    if (o) set("org", o.name.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30));
+  }
+  function chooseLive(forWhat: "live" | "orgs" = "live") {
+    signinFor.current = forWhat;
+    if (connected) return forWhat === "live" ? setMode("live") : undefined;
     if (me?.configured) {
       const w = window.open(`/auth/cloud/${spec.cloud}/start`, "rca-cloud-signin", "popup,width=520,height=700");
       if (!w) return toast.error("Your browser blocked the sign-in window. Allow pop-ups for this site and try again.");
@@ -381,6 +402,37 @@ export function NewProject() {
                       </button>
                     ))}
                   </div>
+            {spec.cloud === "gcp" && (
+              <Field label="Google Cloud organization (optional)" htmlFor="orgpick" error={show("org_id")}
+                hint="Folders only exist inside an organization. With none, the org / env / app path is kept as labels.">
+                {gcpSignedIn && orgs && !manualOrg ? (
+                  <div className="space-y-2">
+                    <select id="orgpick" value={spec.org_id} disabled={running}
+                      onChange={(e) => pickOrg(orgs.find((o) => o.id === e.target.value) ?? null)}
+                      className="h-10 w-full rounded-lg border bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                      <option value="">No organization (keep the path as labels)</option>
+                      {orgs.map((o) => <option key={o.id} value={o.id}>{o.name} · {o.id}</option>)}
+                    </select>
+                    <p className="text-xs text-muted-foreground">
+                      {orgs.length ? `${orgs.length} organization${orgs.length > 1 ? "s" : ""} visible to ${signin?.gcp.who}.` : `No organizations are visible to ${signin?.gcp.who}.`}{" "}
+                      <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => setManualOrg(true)}>Enter an ID instead</button>
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <Input id="orgpick" inputMode="numeric" placeholder="e.g. 123456789012" value={spec.org_id} onChange={(e) => set("org_id", e.target.value.trim())} disabled={running} />
+                    <p className="text-xs text-muted-foreground">
+                      {orgErr ? `${orgErr} ` : ""}
+                      {gcpSignedIn
+                        ? <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => setManualOrg(false)}>Pick from a list</button>
+                        : signin?.gcp.configured
+                          ? <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => chooseLive("orgs")} disabled={running || signingIn}>
+                              {signingIn ? "Waiting for sign-in…" : "Sign in to Google to pick from your organizations"}
+                            </button>
+                          : null}
+                    </p>
+                  </div>
+                )}
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Organization" htmlFor="org" error={show("org")} ok={!errs.org}>
                 <Input id="org" placeholder="e.g. acme" value={spec.org} onChange={(e) => set("org", e.target.value.toLowerCase())} disabled={running} />
@@ -394,10 +446,6 @@ export function NewProject() {
                 {["dev", "staging", "prod"].map((e) => <Chip key={e} on={spec.env === e} onClick={() => set("env", e)} disabled={running}>{e}</Chip>)}
               </div>
             </Field>
-            {spec.cloud === "gcp" && (
-              <Field label="Organization ID (optional)" htmlFor="orgid" error={show("org_id")}
-                hint="Google Cloud only allows folders inside an organization. Leave blank if you don't have one: the path is then kept as labels.">
-                <Input id="orgid" inputMode="numeric" placeholder="e.g. 123456789012" value={spec.org_id} onChange={(e) => set("org_id", e.target.value.trim())} disabled={running} />
               </Field>
             )}
                 </>
@@ -507,7 +555,7 @@ export function NewProject() {
             <Field label="Mode" hint={connected ? `Live makes real API calls in ${cloudName} as ${me?.who}.` : `Live opens a ${cloudName} sign-in window. The run then uses your own account.`}>
               <div className="flex flex-wrap gap-2">
                 <Chip on={mode === "dry"} onClick={() => setMode("dry")} disabled={running}>Dry run</Chip>
-                <Chip on={mode === "live"} onClick={chooseLive} disabled={running}>
+                <Chip on={mode === "live"} onClick={() => chooseLive("live")} disabled={running}>
                   {signingIn ? "Waiting for sign-in… (click to reopen)" : connected ? "Live" : `Live · sign in to ${spec.cloud === "gcp" ? "Google" : "Microsoft"}`}
                 </Chip>
               </div>

@@ -43,3 +43,6 @@ next-env.d.ts
 
 .vercel
 .env*
+
+# Local test accounts (sign-up without Redis)
+.data

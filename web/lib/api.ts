@@ -43,6 +43,7 @@ export const api = {
   runbookAct: (state: RunbookState, action: UserAction | { name: string; context?: Record<string, unknown> }) =>
     post<{ state: RunbookState; messages: A2Message[]; error: string | null }>("/api/runbooks/act", { state, action }),
   projectOptions: () => call<ProjectOptions>("/api/projects/options"),
+  gcpOrgs: () => call<{ signed_in: boolean; orgs: { id: string; name: string }[]; error?: string }>("/api/projects/orgs"),
   cloudStatus: () => call<Record<Cloud, CloudSignIn>>("/auth/cloud/status"),
   cloudSignOut: (cloud: Cloud) => call<{ ok: boolean }>("/auth/cloud/status", { method: "POST", body: JSON.stringify({ cloud }), headers: { "content-type": "application/json" } }),
   projectTree: () => call<{ projects: ProjectNode[] }>("/api/projects/tree"),

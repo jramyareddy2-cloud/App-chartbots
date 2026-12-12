@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, BookOpen, LayoutDashboard, LogOut, Rocket, Stethoscope } from "lucide-react";
+import { Activity, BookOpen, LayoutDashboard, LogOut, Rocket, Stethoscope, Users } from "lucide-react";
 import { useApp } from "./app-provider";
 import { Logo, LogoMark } from "./logo";
 import { cn } from "@/lib/utils";
@@ -91,9 +91,26 @@ function SignOut({ user, compact = false }: { user: string | null; compact?: boo
   );
 }
 
-export function SiteHeader({ user }: { user: string | null }) {
+const USERS_NAV = { href: "/users", label: "Users", icon: Users, hint: "Approve new accounts" };
+
+function usePending(admin: boolean) {
+  const [n, setN] = React.useState(0);
+  React.useEffect(() => {
+    if (!admin) return;
+    const load = () => fetch("/auth/admin/accounts", { cache: "no-store" }).then((r) => r.ok ? r.json() : null)
+      .then((d: { accounts?: { status: string }[] } | null) => setN(d?.accounts?.filter((a) => a.status === "pending").length ?? 0)).catch(() => {});
+    load();
+    window.addEventListener("rca-accounts-changed", load);
+    return () => window.removeEventListener("rca-accounts-changed", load);
+  }, [admin]);
+  return n;
+}
+
+export function SiteHeader({ user, admin = false }: { user: string | null; admin?: boolean }) {
   const active = useActive();
   const mode = useCloudMode();
+  const pending = usePending(admin);
+  const NAV_ITEMS = admin ? [...NAV, USERS_NAV] : NAV;
   return (
     <>
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col bg-ink text-slate-200 lg:flex">
@@ -101,15 +118,20 @@ export function SiteHeader({ user }: { user: string | null }) {
           <Logo />
         </Link>
         <nav aria-label="Main" className="flex-1 space-y-1 px-3">
-          {NAV.map((n) => {
+          {NAV_ITEMS.map((n) => {
             const on = active(n.href);
             return (
               <Link key={n.href} href={n.href} aria-current={on ? "page" : undefined}
                 className={cn("group flex items-start gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-sky-400",
                   on && "bg-white/[0.09] text-white")}>
                 <n.icon className={cn("mt-0.5 size-[18px] shrink-0 text-slate-400 group-hover:text-slate-200", on && "text-sky-400 group-hover:text-sky-400")} aria-hidden />
-                <span className="flex flex-col">
-                  <span className="text-[15px] font-medium">{n.label}</span>
+                <span className="flex flex-1 flex-col">
+                  <span className="flex items-center justify-between text-[15px] font-medium">
+                    {n.label}
+                    {n.href === "/users" && pending > 0 && (
+                      <span className="rounded-full bg-amber-400 px-1.5 text-[11px] font-semibold text-ink" aria-label={`${pending} waiting for approval`}>{pending}</span>
+                    )}
+                  </span>
                   <span className="text-[12px] text-slate-400">{n.hint}</span>
                 </span>
               </Link>
@@ -137,7 +159,7 @@ export function SiteHeader({ user }: { user: string | null }) {
           </span>
         </div>
         <nav aria-label="Main" className="flex overflow-x-auto px-2">
-          {NAV.map((n) => {
+          {NAV_ITEMS.map((n) => {
             const on = active(n.href);
             return (
               <Link key={n.href} href={n.href} aria-current={on ? "page" : undefined}

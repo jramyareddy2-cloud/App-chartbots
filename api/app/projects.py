@@ -655,6 +655,17 @@ async def _gcp_apis(s, ctx):
                 failed[a] = err
         else:
             done += [a for a in ctx.get("op_apis", []) if a not in done]
+    if not pending:
+        # Skip APIs that are already on (for example switched on by hand in the console): no enable call,
+        # so account-level checks such as the terms of service aren't triggered again.
+        try:
+            on = await _gcp("GET", f"https://serviceusage.googleapis.com/v1/projects/{pid}/services?filter=state:ENABLED&pageSize=200")
+            names = {x.get("config", {}).get("name") for x in on.get("services", [])}
+            done += [a for a in s["apis"] if a in names and a not in done]
+            for a in names:
+                failed.pop(a, None)
+        except CloudError:
+            pass  # fall back to enabling everything requested
     for group in (free, paid):
         todo = [a for a in group if a not in done and a not in failed]
         if not todo:
@@ -680,6 +691,12 @@ async def _gcp_apis(s, ctx):
         done += todo
     ctx.update(apis_enabled=done, apis_failed=failed, compute="compute.googleapis.com" in done)
     ctx.pop("op_apis", None)
+    if any("terms of service" in str(v).lower() for v in failed.values()):
+        # Account-level block: nothing else can be switched on until the person accepts Google Cloud's terms.
+        ctx["apis_failed"] = {}
+        return result("failed", "Your Google account hasn't accepted the Google Cloud Terms of Service. Open "
+                                "https://console.developers.google.com/terms/cloud, accept them, then run Live again "
+                                "with the same project ID: finished steps are reused.", ctx)
     st = "warn" if failed else "done"
     return result(st, f"{len(done)} API(s) enabled." + (f" {len(failed)} not enabled." if failed else ""), ctx,
                   [[a, "enabled"] for a in done] + [[a, f"not enabled: {r}"] for a, r in failed.items()],
@@ -688,6 +705,8 @@ async def _gcp_apis(s, ctx):
 
 async def _gcp_identity(s, ctx):
     pid, acct = s["project_id"], s["identity"]
+    if why := (ctx.get("apis_failed") or {}).get("iam.googleapis.com"):
+        return result("failed", f"The IAM API is not on for this project, so a service account can't be created ({why}).", ctx)
     email = f"{acct}@{pid}.iam.gserviceaccount.com"
     try:
         sa = await _gcp("POST", f"https://iam.googleapis.com/v1/projects/{pid}/serviceAccounts", {
@@ -696,7 +715,7 @@ async def _gcp_identity(s, ctx):
         if e.status == 409:
             sa = await _gcp("GET", f"https://iam.googleapis.com/v1/projects/{pid}/serviceAccounts/{email}")
         elif e.reason == "SERVICE_DISABLED" or "has not been used" in str(e) or "disabled" in str(e).lower():
-            return result("pending", "Waiting for the IAM API to finish switching on…", ctx)
+            return result("pending", f"Waiting for the IAM API to switch on. Google says: {str(e)[:400]}", ctx)
         else:
             raise
     ctx.update(identity_email=sa.get("email", email), identity_id=sa.get("uniqueId"))

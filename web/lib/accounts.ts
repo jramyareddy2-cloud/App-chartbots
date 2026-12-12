@@ -1,0 +1,83 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+/* Self-service accounts (Create an account → pending → an admin approves).
+   Stored in Upstash Redis when KV_REST_API_URL / KV_REST_API_TOKEN (or the UPSTASH_REDIS_REST_* names)
+   are set, which is what Vercel's Upstash integration adds. Without them, on this PC only, a local
+   JSON file in web/.data is used for testing; on Vercel without Redis, sign-up is switched off. */
+
+export type Status = "pending" | "approved" | "disabled";
+export interface Account { email: string; name: string; pw: string; status: Status; created: number; approved_by?: string; approved_at?: number; }
+
+const URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+const LOCAL = !URL && !process.env.VERCEL;
+const FILE = join(process.cwd(), ".data", "accounts.json");
+const KEY = (e: string) => `rca:acct:${e}`;
+const SET = "rca:accts";
+
+export function accountsReady() { return Boolean((URL && TOKEN) || LOCAL); }
+export function accountsBackend() { return URL && TOKEN ? "redis" : LOCAL ? "local file" : "none"; }
+
+async function redis<T = unknown>(cmd: (string | number)[]): Promise<T> {
+  const r = await fetch(URL!, { method: "POST", headers: { authorization: `Bearer ${TOKEN}` }, body: JSON.stringify(cmd), cache: "no-store" });
+  const d = (await r.json().catch(() => ({}))) as { result?: T; error?: string };
+  if (!r.ok || d.error) throw new Error(`Account store error: ${d.error || r.status}`);
+  return d.result as T;
+}
+
+function readLocal(): Record<string, Account> {
+  try { return existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : {}; } catch { return {}; }
+}
+function writeLocal(all: Record<string, Account>) {
+  mkdirSync(join(process.cwd(), ".data"), { recursive: true });
+  writeFileSync(FILE, JSON.stringify(all, null, 2));
+}
+
+export async function getAccount(email: string): Promise<Account | null> {
+  const e = email.trim().toLowerCase();
+  if (URL && TOKEN) {
+    const v = await redis<string | null>(["GET", KEY(e)]);
+    return v ? (JSON.parse(v) as Account) : null;
+  }
+  return LOCAL ? readLocal()[e] ?? null : null;
+}
+
+/** Creates the account only if the email is free. Returns false if it already exists. */
+export async function createAccount(a: Account): Promise<boolean> {
+  if (URL && TOKEN) {
+    const ok = await redis<string | null>(["SET", KEY(a.email), JSON.stringify(a), "NX"]);
+    if (ok) await redis(["SADD", SET, a.email]);
+    return ok === "OK";
+  }
+  if (!LOCAL) throw new Error("No account store");
+  const all = readLocal();
+  if (all[a.email]) return false;
+  all[a.email] = a; writeLocal(all);
+  return true;
+}
+
+export async function saveAccount(a: Account) {
+  if (URL && TOKEN) { await redis(["SET", KEY(a.email), JSON.stringify(a)]); await redis(["SADD", SET, a.email]); return; }
+  if (!LOCAL) throw new Error("No account store");
+  const all = readLocal(); all[a.email] = a; writeLocal(all);
+}
+
+export async function deleteAccount(email: string) {
+  const e = email.trim().toLowerCase();
+  if (URL && TOKEN) { await redis(["DEL", KEY(e)]); await redis(["SREM", SET, e]); return; }
+  if (!LOCAL) return;
+  const all = readLocal(); delete all[e]; writeLocal(all);
+}
+
+export async function listAccounts(): Promise<Account[]> {
+  let list: Account[];
+  if (URL && TOKEN) {
+    const emails = await redis<string[]>(["SMEMBERS", SET]);
+    const vals = emails.length ? await redis<(string | null)[]>(["MGET", ...emails.map(KEY)]) : [];
+    list = vals.filter((v): v is string => !!v).map((v) => JSON.parse(v) as Account);
+  } else {
+    list = LOCAL ? Object.values(readLocal()) : [];
+  }
+  return list.sort((a, b) => (a.status === b.status ? b.created - a.created : a.status === "pending" ? -1 : 1));
+}

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { checkPassword } from "@/lib/users";
+import { checkLogin } from "@/lib/users";
 import { SESSION_COOKIE, SESSION_HOURS, authConfigured, safeNext, signSession } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -26,8 +26,17 @@ export async function POST(req: NextRequest) {
   }
   const email = typeof body.email === "string" ? body.email.slice(0, 200) : "";
   const password = typeof body.password === "string" ? body.password.slice(0, 200) : "";
-  const who = email && password ? await checkPassword(email, password) : null;
+  const r = email && password ? await checkLogin(email, password) : null;
 
+  if (r && r.status !== "ok") {
+    // Right password, but the account can't sign in yet. Only shown to someone who knows the password.
+    fails.delete(ip);
+    const msg = r.status === "pending"
+      ? "Your account is waiting for approval. You'll be able to sign in once an administrator approves it."
+      : "This account has been disabled. Contact the site administrator.";
+    return NextResponse.json({ error: msg }, { status: 403 });
+  }
+  const who = r?.email ?? null;
   if (!who) {
     const cur = f && f.until > Date.now() ? f : { n: 0, until: Date.now() + WINDOW };
     fails.set(ip, { n: cur.n + 1, until: cur.until });
