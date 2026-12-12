@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ResourceDialog } from "@/components/resource-dialog";
 import { HealthDonut, RunRateTrend, SpendDonut } from "@/components/overview-charts";
 import { StatusPill } from "@/components/status-pill";
+import { LiveActivity } from "@/components/live-activity";
 import { useApp } from "@/components/app-provider";
 import { CLOUD_LABEL, SCOPE, money, slo } from "@/lib/estate";
 import { cn } from "@/lib/utils";
@@ -97,6 +98,8 @@ export default function EstatePage() {
           <HealthDonut resources={resources} />
         </div>
       )}
+
+      <LiveActivity />
 
       <div className="grid gap-8 lg:grid-cols-2">
         {(["gcp", "azure"] as Cloud[]).map((c) => (

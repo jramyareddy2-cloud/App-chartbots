@@ -286,3 +286,10 @@
   .rca-tour-in, .rca-tour-pop, .rca-tour-halo, .rca-tour-fade, .rca-tour-burst { animation: none; }
   .rca-tour-halo, .rca-tour-burst { display: none; }
 }
+
+/* Cloud Pulse live feed: new events slide in and glow briefly. */
+@keyframes rca-feed-in { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+@keyframes rca-feed-glow { 0% { background: rgb(56 189 248 / .18); } 100% { background: transparent; } }
+.rca-feed-in { animation: rca-feed-in .45s cubic-bezier(.2,.8,.2,1) both; }
+.rca-feed-glow { animation: rca-feed-glow 3.5s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .rca-feed-in, .rca-feed-glow { animation: none; } }
