@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { Building2, ChevronRight, FolderClosed, FolderOpen, Layers, Plus, Search } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, NO_ORG, orgLabel } from "@/lib/utils";
 import type { Cloud, ProjectNode } from "@/lib/types";
 
 /* The console's folder tree: organization / environment / application / project.
@@ -97,8 +97,8 @@ export function ProjectTree({ nodes, preview, className }: { nodes: ProjectNode[
         ) : (
           <ul>
             {[...tree.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([org, envs]) => (
-              <Row key={org} depth={0} icon={Building2} label={org === "no-org" ? "No organization" : org} open={isOpen(org)} onToggle={() => toggle(org)}
-                isNew={pv?.org === org && !exists("org")} count={[...envs.values()].reduce((a, m) => a + [...m.values()].reduce((x, l) => x + l.length, 0), 0)}>
+              <Row key={org} depth={0} icon={Building2} label={orgLabel(org)} open={isOpen(org)} onToggle={() => toggle(org)}
+                isNew={pv?.org === org && org !== NO_ORG && !exists("org")} count={[...envs.values()].reduce((a, m) => a + [...m.values()].reduce((x, l) => x + l.length, 0), 0)}>
                 {[...envs.entries()].sort(([a], [b]) => envSort(a, b)).map(([env, apps]) => (
                   <Row key={env} depth={1} icon={isOpen(`${org}/${env}`) ? FolderOpen : FolderClosed} label={env}
                     open={isOpen(`${org}/${env}`)} onToggle={() => toggle(`${org}/${env}`)} isNew={pv?.org === org && pv.env === env && !exists("env")}>

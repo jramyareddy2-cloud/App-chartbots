@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api } from "@/lib/api";
 import { ago } from "@/lib/estate";
 import type { ProjectLogEntry } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, orgLabel } from "@/lib/utils";
 
 /** Projects made with Provision → New project: who made each one, its ID and where it went. */
 export function ProjectActivity() {
@@ -57,7 +57,7 @@ export function ProjectActivity() {
               <TableCell>{p.name}</TableCell>
               <TableCell className="whitespace-normal">
                 <span className="text-xs text-muted-foreground">{p.cloud === "gcp" ? "Google Cloud" : "Azure"} · </span>
-                {p.org} / {p.env} / {p.app}
+                {orgLabel(p.org)} / {p.env} / {p.app}
               </TableCell>
               <TableCell>
                 <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-xs font-medium",

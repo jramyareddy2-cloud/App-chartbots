@@ -15,7 +15,7 @@ import { ProjectTree } from "@/components/project-tree";
 import { useApp } from "@/components/app-provider";
 import { api } from "@/lib/api";
 import { CLOUD_LABEL } from "@/lib/estate";
-import { cn } from "@/lib/utils";
+import { cn, orgLabel } from "@/lib/utils";
 import { DeleteRequestCard } from "@/components/delete-request";
 import type { Cloud, CloudSignIn, Entitlement, ProjectNode, ProjectOptions, ProjectReport, ProjectSpec, StepResult, StepStatus } from "@/lib/types";
 
@@ -648,7 +648,7 @@ export function NewProject() {
             <div className="space-y-2">
               <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Destination</p>
               <nav aria-label="Destination path" className="flex flex-wrap items-center gap-1 text-sm">
-                {[["org", spec.org, "organization"], ["env", spec.env, "environment"], ["app", spec.app, "application"], ["display_name", spec.project_id || spec.display_name, "project"]].map(([k, v, ph], i) => (
+                {[["org", spec.org ? orgLabel(spec.org) : "", "organization"], ["env", spec.env, "environment"], ["app", spec.app, "application"], ["display_name", spec.project_id || spec.display_name, "project"]].map(([k, v, ph], i) => (
                   <React.Fragment key={k}>
                     {i > 0 && <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden />}
                     <span className={cn("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5",

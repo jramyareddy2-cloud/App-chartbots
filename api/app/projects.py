@@ -456,7 +456,8 @@ def _folders_skipped(s, ctx):
     ctx["folder_path"] = path(s)
     return result("skipped", "No organization ID, so no folders: Google Cloud only allows folders inside an organization. "
                              "The project is created on its own, and org, env and app are kept as labels and in the console's folder tree.", ctx,
-                  [["Path", path(s)], ["Labels", f'org={s["org"]}, env={s["env"]}, app={s["app"]}']])
+                  [["Path", path(s).replace("no-org", "No organization", 1) if s["org"] == "no-org" else path(s)],
+                   ["Labels", f'org={s["org"]}, env={s["env"]}, app={s["app"]}']])
 
 
 async def _dry_gcp_folders(s, ctx):

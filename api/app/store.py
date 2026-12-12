@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+from urllib.parse import unquote, urlparse
 import time
 import uuid
 from typing import Any
@@ -82,9 +83,16 @@ class UpstashBackend:
 
 def _backend():
     url, token = (os.getenv("KV_REST_API_URL") or "").strip(), (os.getenv("KV_REST_API_TOKEN") or "").strip()
-    # A missing or malformed address (e.g. a masked "[SENSITIVE]" placeholder) falls back to memory
-    # instead of failing every request.
     ok = url.startswith(("https://", "http://")) and token and not token.startswith("[")
+    if not ok:
+        # Upstash also gives a rediss://default:<token>@<host>:<port> address; its REST API is https://<host>
+        # with the same token. Used when the REST settings are missing or malformed.
+        for k in ("KV_URL", "REDIS_URL"):
+            u = urlparse((os.getenv(k) or "").strip())
+            if u.scheme in ("redis", "rediss") and u.hostname and u.password and u.hostname.endswith(".upstash.io"):
+                url, token, ok = f"https://{u.hostname}", unquote(u.password), True
+                break
+    # Anything else falls back to memory instead of failing every request.
     return UpstashBackend(url, token) if ok else MemoryBackend()
 
 
