@@ -119,7 +119,7 @@ const WIZ: Wiz[] = [
 ];
 
 export function NewProject() {
-  const { refresh, operatorToken: token, setOperatorToken: setToken } = useApp();
+  const { refresh, health, operatorToken: token, setOperatorToken: setToken } = useApp();
   const [opts, setOpts] = React.useState<ProjectOptions | null>(null);
   const [spec, setSpec] = React.useState<ProjectSpec>(() => blank("gcp", null));
   const [tried, setTried] = React.useState(false);
@@ -374,6 +374,22 @@ export function NewProject() {
       setRunning(false); setCancelling(false); setPausedAt(null);
       setRunT((t) => (t ? { ...t, t1: Date.now() } : t));
     }
+  }
+
+  // Claude is optional here: the report is scripted (no cost) unless the person asks for a written summary.
+  const aiOn = health?.claude ?? false;
+  const [aiBusy, setAiBusy] = React.useState(false);
+  async function summarizeWithClaude() {
+    if (!ranSpec) return;
+    setAiBusy(true);
+    try {
+      const rep = await api.projectReport(ranSpec.spec, runRef.current?.ctx ?? {}, true);
+      setReport(rep);
+      setSurfaces(apply({}, [...rep.report, ...rep.remediation]).surfaces);
+      if (rep.by === "claude") toast.success("Claude wrote the summary.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Claude couldn't summarize.");
+    } finally { setAiBusy(false); }
   }
 
   function retryFrom(i: number) {
@@ -759,6 +775,14 @@ export function NewProject() {
                 <TabsTrigger value="tf">Terraform</TabsTrigger>
               </TabsList>
               <TabsContent value="report" className="space-y-2">
+                {report && ranSpec && report.by !== "claude" && aiOn && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+                    <span className="text-muted-foreground">Scripted summary. Want Claude to write one? It uses your Anthropic API credit.</span>
+                    <Button type="button" size="sm" variant="outline" disabled={aiBusy} onClick={summarizeWithClaude}>
+                      {aiBusy ? <Loader2 className="animate-spin" /> : <Sparkles />} Summarize with Claude
+                    </Button>
+                  </div>
+                )}
                 {report?.note && <p className="text-xs text-muted-foreground">{report.note}</p>}
                 {surfaces.report?.root ? <A2SurfaceView surface={surfaces.report} onAction={() => {}} onChange={(sid, p, v) => setSurfaces((s) => ({ ...s, [sid]: { ...s[sid], data: setPath(s[sid].data, p, v) } }))} /> : <p className="text-sm text-muted-foreground">Not generated.</p>}
               </TabsContent>

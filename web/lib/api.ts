@@ -62,7 +62,7 @@ export const api = {
       body: JSON.stringify({ spec, step, ctx, mode }),
       headers: token ? { "x-operator-token": token } : {},
     }),
-  projectReport: (spec: ProjectSpec, ctx: Record<string, unknown>) => post<ProjectReport>("/api/projects/report", { spec, ctx }),
+  projectReport: (spec: ProjectSpec, ctx: Record<string, unknown>, ai = false) => post<ProjectReport>("/api/projects/report", { spec, ctx, ai }),
   projectDelete: (spec: ProjectSpec, token: string) =>
     call<{ ok: boolean; message: string }>("/api/projects/delete", {
       method: "POST",

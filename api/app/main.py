@@ -233,6 +233,7 @@ class ProjectStep(BaseModel):
 class ProjectReport(BaseModel):
     spec: dict[str, Any]
     ctx: dict[str, Any] = {}
+    ai: bool = False  # Claude writes the summary only when asked: project runs make no paid calls by default
 
 
 def _spec(raw: dict) -> dict:
@@ -307,7 +308,7 @@ async def project_step(body: ProjectStep, x_operator_token: str | None = Header(
 async def project_report(body: ProjectReport) -> dict:
     s = _spec(body.spec)
     summary, note = None, None
-    if agent.configured():
+    if body.ai and agent.configured():
         try:
             summary = await agent.summarize_report(s, projects.findings(s, body.ctx))
         except Exception as e:  # noqa: BLE001 - the deterministic report stands on its own
