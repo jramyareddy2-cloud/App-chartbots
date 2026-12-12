@@ -293,3 +293,31 @@
 .rca-feed-in { animation: rca-feed-in .45s cubic-bezier(.2,.8,.2,1) both; }
 .rca-feed-glow { animation: rca-feed-glow 3.5s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .rca-feed-in, .rca-feed-glow { animation: none; } }
+
+/* Cloud Pulse charts: draw-in, rise-in, a pulsing "now" point and a light that travels along each line.
+   Decorative only: every mark sits on real data. All of it stops under prefers-reduced-motion. */
+@keyframes rca-draw { to { stroke-dashoffset: 0; } }
+@keyframes rca-area-in { from { opacity: 0; transform: scaleY(.55); } to { opacity: 1; transform: none; } }
+@keyframes rca-now-ring { from { transform: scale(1); opacity: .55; } to { transform: scale(3.2); opacity: 0; } }
+.rca-draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: rca-draw 1.6s cubic-bezier(.3,.7,.2,1) forwards; }
+.rca-area-in { transform-box: fill-box; transform-origin: bottom; animation: rca-area-in 1.3s cubic-bezier(.3,.7,.2,1) .25s both; }
+.rca-now-ring { transform-box: fill-box; transform-origin: center; animation: rca-now-ring 1.8s ease-out infinite; }
+.rca-morph { transition: d .8s cubic-bezier(.3,.7,.2,1); }
+.rca-arc { transition: stroke-dasharray .9s cubic-bezier(.3,.7,.2,1), stroke-dashoffset .9s cubic-bezier(.3,.7,.2,1), stroke-width .15s; }
+@media (prefers-reduced-motion: reduce) {
+  .rca-draw { animation: none; stroke-dasharray: none; stroke-dashoffset: 0; }
+  .rca-area-in, .rca-now-ring { animation: none; }
+  .rca-now-ring, .rca-glint { display: none; }
+  .rca-morph, .rca-arc { transition: none; }
+}
+
+/* Troubleshoot: rise-in for cards and runbook steps, pulsing SEV1 dot, glowing current step. */
+@keyframes rca-ts-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.rca-ts-in { animation: rca-ts-in .4s ease-out both; }
+@keyframes rca-sev-ping { 0% { box-shadow: 0 0 0 0 rgb(220 38 38 / .55); } 100% { box-shadow: 0 0 0 7px rgb(220 38 38 / 0); } }
+.rca-sev-dot { display: inline-block; width: 7px; height: 7px; border-radius: 9999px; background: rgb(220 38 38); animation: rca-sev-ping 1.4s ease-out infinite; }
+@keyframes rca-step-glow { 0%, 100% { box-shadow: 0 0 0 0 rgb(37 99 235 / .45); } 50% { box-shadow: 0 0 0 6px rgb(37 99 235 / 0); } }
+.rca-step-on { animation: rca-step-glow 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .rca-ts-in, .rca-sev-dot, .rca-step-on { animation: none; }
+}

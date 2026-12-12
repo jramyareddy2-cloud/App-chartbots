@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { CircleCheck, CircleX, Info, Pause, Play, Radio } from "lucide-react";
+import { CircleCheck, CircleX, Info, Pause, Play, Radio, Search } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import { cn } from "@/lib/utils";
 import type { EstateEvent } from "@/lib/types";
@@ -12,6 +12,7 @@ import type { EstateEvent } from "@/lib/types";
 
 type Filter = "all" | "ok" | "fail" | "info";
 const POLL_MS = 5000;
+const SHOW = 3; // latest events shown; search and filters look through all of them
 const KIND: Record<EstateEvent["kind"], { icon: typeof Info; tone: string; label: string }> = {
   ok: { icon: CircleCheck, tone: "text-success bg-success/10", label: "Success" },
   fail: { icon: CircleX, tone: "text-brick bg-brick/10", label: "Failed" },
@@ -32,6 +33,7 @@ export function LiveActivity() {
   const { events, refresh, loading } = useApp();
   const [paused, setPaused] = React.useState(false);
   const [filter, setFilter] = React.useState<Filter>("all");
+  const [query, setQuery] = React.useState("");
   const [now, setNow] = React.useState(() => Date.now());
   const [lastPoll, setLastPoll] = React.useState(() => Date.now());
   const seen = React.useRef<Set<string> | null>(null);
@@ -63,7 +65,9 @@ export function LiveActivity() {
   }, [events, loading]);
 
   const sorted = [...events].sort((a, b) => b.ts - a.ts);
-  const shown = sorted.filter((e) => filter === "all" || e.kind === filter).slice(0, 10);
+  const q = query.trim().toLowerCase();
+  const matches = sorted.filter((e) => (filter === "all" || e.kind === filter) && (!q || e.text.toLowerCase().includes(q)));
+  const shown = matches.slice(0, SHOW);
   const lastHour = sorted.filter((e) => now - e.ts < 3600_000);
   const count = (k: EstateEvent["kind"]) => lastHour.filter((e) => e.kind === k).length;
 
@@ -90,6 +94,12 @@ export function LiveActivity() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <label htmlFor="live-q" className="sr-only">Search activity</label>
+            <input id="live-q" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search activity"
+              className="h-8 w-44 rounded-lg border bg-background pr-2 pl-8 text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 sm:w-52" />
+          </div>
           <div className="flex rounded-lg border p-0.5 text-xs" role="group" aria-label="Filter activity">
             {([["all", `All`], ["ok", `Success ${count("ok")}`], ["fail", `Failed ${count("fail")}`], ["info", `Info ${count("info")}`]] as [Filter, string][]).map(([k, l]) => (
               <button key={k} type="button" onClick={() => setFilter(k)} aria-pressed={filter === k}
@@ -106,7 +116,9 @@ export function LiveActivity() {
       </header>
 
       {shown.length === 0 ? (
-        <p className="px-4 py-8 text-center text-sm text-muted-foreground">No {filter === "all" ? "" : KIND[filter as EstateEvent["kind"]].label.toLowerCase() + " "}activity yet.</p>
+        <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+          {q ? `Nothing matches “${query.trim()}”.` : `No ${filter === "all" ? "" : KIND[filter as EstateEvent["kind"]].label.toLowerCase() + " "}activity yet.`}
+        </p>
       ) : (
         <ol className="relative divide-y" aria-live="polite">
           {shown.map((e) => {
@@ -128,7 +140,11 @@ export function LiveActivity() {
         </ol>
       )}
       <footer className="flex items-center justify-between border-t px-4 py-2.5 text-xs text-muted-foreground">
-        <span>{lastHour.length} event{lastHour.length === 1 ? "" : "s"} in the last hour</span>
+        <span>
+          {q || filter !== "all"
+            ? `Latest ${shown.length} of ${matches.length} match${matches.length === 1 ? "" : "es"}`
+            : `Latest ${shown.length} · ${lastHour.length} event${lastHour.length === 1 ? "" : "s"} in the last hour`}
+        </span>
         <Link href="/activity" className="font-medium text-primary underline-offset-2 hover:underline">See all activity →</Link>
       </footer>
     </section>

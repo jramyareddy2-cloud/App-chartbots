@@ -20,11 +20,43 @@ function useWidth<T extends HTMLElement>() {
   return [ref, w] as const;
 }
 
+function LiveDot() {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-emerald-700 dark:text-emerald-300">
+      <span className="relative flex size-1.5">
+        <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-500 opacity-60 motion-reduce:hidden" />
+        <span className="relative inline-flex size-1.5 rounded-full bg-emerald-500" />
+      </span>
+      LIVE
+    </span>
+  );
+}
+
+/* Eases a number from its previous value to the new one (counts up on first show). */
+function useTween(target: number, ms = 1000) {
+  const [v, setV] = React.useState(0);
+  const from = React.useRef(0);
+  React.useEffect(() => {
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { from.current = target; setV(target); return; }
+    const start = performance.now(), a = from.current;
+    let raf = 0;
+    const step = (t: number) => {
+      const k = Math.min(1, (t - start) / ms), e = 1 - Math.pow(1 - k, 3);
+      const cur = a + (target - a) * e;
+      setV(cur); from.current = cur;
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target, ms]);
+  return v;
+}
+
 function Card({ title, sub, children, className }: { title: string; sub?: string; children: React.ReactNode; className?: string }) {
   return (
     <section className={cn("flex flex-col gap-4 border bg-card p-5", className)}>
       <header>
-        <h2 className="text-base font-semibold">{title}</h2>
+        <h2 className="flex items-center gap-2 text-base font-semibold">{title}<LiveDot /></h2>
         {sub && <p className="text-[13px] text-muted-foreground">{sub}</p>}
       </header>
       {children}
@@ -36,8 +68,14 @@ function Card({ title, sub, children, className }: { title: string; sub?: string
 
 interface Part { key: string; label: string; value: number; color: string; shown: string }
 
-function Donut({ parts, centre, centreLabel, ariaLabel }: { parts: Part[]; centre: string; centreLabel: string; ariaLabel: string }) {
+function Donut({ parts, centre, centreLabel, ariaLabel, centreNum, fmt }: {
+  parts: Part[]; centre: string; centreLabel: string; ariaLabel: string; centreNum?: number; fmt?: (n: number) => string;
+}) {
   const [hover, setHover] = React.useState<string | null>(null);
+  const [on, setOn] = React.useState(false);
+  React.useEffect(() => { const t = setTimeout(() => setOn(true), 60); return () => clearTimeout(t); }, []);
+  const tween = useTween(centreNum ?? 0);
+  const centreShown = centreNum !== undefined && fmt ? fmt(tween) : centre;
   const total = parts.reduce((a, p) => a + p.value, 0) || 1;
   const R = 80, W = 22, C = 2 * Math.PI * R, GAP = parts.length > 1 ? 3 : 0;
   let acc = 0;
@@ -55,7 +93,8 @@ function Donut({ parts, centre, centreLabel, ariaLabel }: { parts: Part[]; centr
           <circle cx="100" cy="100" r={R} fill="none" stroke="var(--muted)" strokeWidth={W} />
           {arcs.map((a) => (
             <circle key={a.key} cx="100" cy="100" r={R} fill="none" stroke={a.color} strokeWidth={hover === a.key ? W + 6 : W}
-              strokeDasharray={`${a.dash} ${C}`} strokeDashoffset={a.offset} className="cursor-pointer transition-[stroke-width] duration-150"
+              strokeDasharray={`${on ? a.dash : 0} ${C}`} strokeDashoffset={on ? a.offset : 0} className="rca-arc cursor-pointer"
+              style={{ transitionDelay: on ? `${arcs.indexOf(a) * 120}ms, ${arcs.indexOf(a) * 120}ms, 0ms` : undefined }}
               onMouseEnter={() => setHover(a.key)} onMouseLeave={() => setHover(null)}>
               <title>{`${a.label}: ${a.shown} (${a.pct}%)`}</title>
             </circle>
@@ -63,7 +102,7 @@ function Donut({ parts, centre, centreLabel, ariaLabel }: { parts: Part[]; centr
         </svg>
         <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
           <div>
-            <div className="text-2xl font-semibold tracking-tight">{active ? active.shown : centre}</div>
+            <div className="text-2xl font-semibold tracking-tight">{active ? active.shown : centreShown}</div>
             <div className="text-xs text-muted-foreground">{active ? `${active.label} · ${active.pct}%` : centreLabel}</div>
           </div>
         </div>
@@ -97,7 +136,7 @@ export function HealthDonut({ resources }: { resources: Resource[] }) {
   const pct = resources.length ? Math.round((healthy / resources.length) * 100) : 0;
   return (
     <Card title="Resource health" sub={`${healthy} of ${resources.length} resources healthy`}>
-      <Donut parts={parts} centre={`${pct}%`} centreLabel="healthy" ariaLabel={`Resource health: ${parts.map((p) => `${p.label} ${p.value}`).join(", ")}`} />
+      <Donut parts={parts} centre={`${pct}%`} centreNum={pct} fmt={(n) => `${Math.round(n)}%`} centreLabel="healthy" ariaLabel={`Resource health: ${parts.map((p) => `${p.label} ${p.value}`).join(", ")}`} />
     </Card>
   );
 }
@@ -118,7 +157,7 @@ export function SpendDonut({ resources }: { resources: Resource[] }) {
   const by = (c: Cloud) => resources.filter((r) => r.cloud === c).reduce((a, r) => a + r.cost, 0);
   return (
     <Card title="Spend by service type" sub={`${money(by("gcp"))} on ${CLOUD_LABEL.gcp} · ${money(by("azure"))} on ${CLOUD_LABEL.azure}, a month`}>
-      <Donut parts={parts} centre={money(total)} centreLabel="a month" ariaLabel={`Monthly spend by service: ${parts.map((p) => `${p.label} ${p.shown}`).join(", ")}`} />
+      <Donut parts={parts} centre={money(total)} centreNum={total} fmt={(n) => money(Math.round(n))} centreLabel="a month" ariaLabel={`Monthly spend by service: ${parts.map((p) => `${p.label} ${p.shown}`).join(", ")}`} />
     </Card>
   );
 }
@@ -208,10 +247,11 @@ export function RunRateTrend({ resources }: { resources: Resource[] }) {
               ))}
             </defs>
             {(["azure", "gcp"] as Cloud[]).map((c) => (
-              <path key={c} d={area(c)} fill={`url(#rr-fill-${c})`} />
+              <path key={c} d={area(c)} fill={`url(#rr-fill-${c})`} className="rca-area-in rca-morph" />
             ))}
             {(["azure", "gcp"] as Cloud[]).map((c) => (
-              <path key={c} d={path(c)} fill="none" stroke={CLOUD_COLOR[c]} strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" />
+              <path key={`${c}-${w}`} d={path(c)} pathLength={1} fill="none" stroke={CLOUD_COLOR[c]} strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round"
+                className="rca-draw rca-morph" style={{ animationDelay: c === "gcp" ? "0.15s" : "0s" }} />
             ))}
             {w >= 520 && (["gcp", "azure"] as Cloud[]).map((c) => {
               const other = c === "gcp" ? "azure" : "gcp";
@@ -224,7 +264,15 @@ export function RunRateTrend({ resources }: { resources: Resource[] }) {
               );
             })}
             {(["gcp", "azure"] as Cloud[]).map((c) => (
-              <circle key={c} cx={x(WEEKS - 1)} cy={y(last[c])} r={4} fill={CLOUD_COLOR[c]} stroke="var(--card)" strokeWidth={2} />
+              <g key={c}>
+                {/* A soft light that travels along the line, then the pulsing "now" point. */}
+                <circle r={3.5} fill={CLOUD_COLOR[c]} opacity={0} className="rca-glint" style={{ filter: `drop-shadow(0 0 4px ${CLOUD_COLOR[c]})` }}>
+                  <set attributeName="opacity" to="0.85" begin={c === "gcp" ? "1.8s" : "2.4s"} />
+                  <animateMotion dur={c === "gcp" ? "5s" : "6s"} begin={c === "gcp" ? "1.8s" : "2.4s"} repeatCount="indefinite" path={path(c)} />
+                </circle>
+                <circle cx={x(WEEKS - 1)} cy={y(last[c])} r={4} fill={CLOUD_COLOR[c]} className="rca-now-ring" />
+                <circle cx={x(WEEKS - 1)} cy={y(last[c])} r={4} fill={CLOUD_COLOR[c]} stroke="var(--card)" strokeWidth={2} />
+              </g>
             ))}
             {h && hi !== null && (
               <g pointerEvents="none">
