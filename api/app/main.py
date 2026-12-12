@@ -8,6 +8,7 @@ load_dotenv()  # api/.env for local runs; real environment variables win
 
 import hmac
 import json
+import re
 import time
 import uuid
 import os
@@ -297,6 +298,7 @@ async def project_step(body: ProjectStep, x_operator_token: str | None = Header(
         raise HTTPException(400, "Unknown step")
     live = body.mode == "live"
     if live:
+        await _entitled(s)
         await _live_ok(s["cloud"], x_operator_token)
     return await projects.run_step(s, body.step, body.ctx, live)
 
@@ -312,6 +314,84 @@ async def project_report(body: ProjectReport) -> dict:
             note = f"Claude could not summarize ({type(e).__name__}); showing the scripted summary."
     out = projects.build_report(s, body.ctx, summary)
     return {**out, "by": "claude" if summary else "rules", "note": note}
+
+
+# --------------------------------------------------------------------------- entitlements
+# Live runs need an entitlement for the destination: a Google Cloud organization, No organization,
+# or Azure. Administrators can create anywhere. Dry runs create nothing, so they're open to everyone.
+
+EMAIL_RE = re.compile(r"^[^\s@:,]+@[^\s@:,]+\.[^\s@:,]{2,}$")
+
+
+def _me() -> str:
+    return (projects.USER.get().get("email") or "").lower()
+
+
+def _blank(email: str = "") -> dict:
+    return {"email": email, "orgs": [], "no_org": False, "azure": False}
+
+
+async def _entitled(s: dict) -> None:
+    u = projects.USER.get()
+    if u.get("admin"):
+        return
+    e = (await store.entitlements()).get(_me()) or _blank()
+    if s["cloud"] == "azure":
+        if not e.get("azure"):
+            raise HTTPException(403, "You aren't entitled to create Azure resource groups yet. Ask an administrator to add it on the Entitlements page.")
+        return
+    if s.get("org_id"):
+        if s["org_id"] not in {o["id"] for o in e.get("orgs", [])}:
+            raise HTTPException(403, f"You aren't entitled to create projects in organization {s['org_id']}. Ask an administrator to add it on the Entitlements page.")
+    elif not e.get("no_org"):
+        raise HTTPException(403, "You aren't entitled to create projects without an organization. Ask an administrator to add it on the Entitlements page.")
+
+
+class EntitlementBody(BaseModel):
+    email: str
+    orgs: list[dict] = []
+    no_org: bool = False
+    azure: bool = False
+
+
+@app.get("/api/entitlements/me")
+async def entitlements_me() -> dict:
+    u = projects.USER.get()
+    e = (await store.entitlements()).get(_me()) or _blank(_me())
+    return {**e, "admin": bool(u.get("admin")), "any": bool(u.get("admin") or e.get("orgs") or e.get("no_org") or e.get("azure"))}
+
+
+@app.get("/api/entitlements")
+async def entitlements_list() -> dict:
+    if not projects.USER.get().get("admin"):
+        raise HTTPException(403, "Administrators only.")
+    return {"entitlements": await store.entitlements()}
+
+
+@app.put("/api/entitlements")
+async def entitlements_set(body: EntitlementBody) -> dict:
+    if not projects.USER.get().get("admin"):
+        raise HTTPException(403, "Administrators only.")
+    email = body.email.strip().lower()
+    if not EMAIL_RE.match(email):
+        raise HTTPException(422, "Enter a valid email address.")
+    orgs, seen = [], set()
+    for o in body.orgs[:20]:
+        oid = str(o.get("id") or "").strip()
+        if not projects.ORG_ID.match(oid) or oid in seen:
+            raise HTTPException(422, f"Not a Google Cloud organization ID: {oid or '(empty)'}")
+        seen.add(oid)
+        orgs.append({"id": oid, "name": str(o.get("name") or oid)[:80]})
+    ents = await store.entitlements()
+    before = ents.get(email) or _blank(email)
+    row = {"email": email, "orgs": orgs, "no_org": body.no_org, "azure": body.azure,
+           "updated_by": _me(), "updated_at": int(time.time() * 1000)}
+    ents[email] = row
+    await store.save_entitlements(ents)
+    what = [f"organization {o['name']}" for o in orgs] + (["No organization"] if body.no_org else []) + (["Azure"] if body.azure else [])
+    if (before.get("orgs"), before.get("no_org"), before.get("azure")) != (orgs, body.no_org, body.azure):
+        await store.event("info", f"Entitlements for {email} set by {_me()}: {', '.join(what) if what else 'none (dry runs only)'}")
+    return row
 
 
 def _admin() -> None:

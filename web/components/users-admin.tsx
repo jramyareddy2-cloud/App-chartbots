@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 type Status = "pending" | "approved" | "disabled";
-interface Account { email: string; name: string; status: Status; created: number; approved_by?: string; approved_at?: number; reset_requested_at?: number; }
+interface Account { email: string; name: string; status: Status; created: number; approved_by?: string; approved_at?: number; reset_requested_at?: number; cloud_email?: string; }
 
 const BADGE: Record<Status, string> = {
   pending: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
@@ -83,6 +83,7 @@ export function UsersAdmin() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{a.name}</p>
                     <p className="truncate text-sm text-muted-foreground">{a.email}</p>
+                    <p className="truncate text-xs text-muted-foreground">Entitlement email: {a.cloud_email ?? <span className="text-amber-700 dark:text-amber-300">not given</span>}</p>
                   </div>
                   {a.reset_requested_at && (
                     <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-300">

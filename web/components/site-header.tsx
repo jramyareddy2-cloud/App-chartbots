@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, BookOpen, ChevronsUpDown, CircleHelp, CloudCog, Compass, History, KeyRound, LayoutDashboard, LogOut, Rocket, ShieldCheck, Stethoscope, UserRound, Users } from "lucide-react";
+import { Activity, BadgeCheck, BookOpen, ChevronsUpDown, CircleHelp, CloudCog, Compass, History, KeyRound, LayoutDashboard, LogOut, Rocket, ShieldCheck, Stethoscope, UserRound, Users } from "lucide-react";
 import { useApp } from "./app-provider";
 import { Logo, LogoMark } from "./logo";
 import { cn } from "@/lib/utils";
@@ -151,6 +151,7 @@ function SignOut({ user, who, admin = false, compact = false }: { user: string |
 
 const USERS_NAV = { href: "/users", label: "Users", icon: Users, hint: "Approve new accounts" };
 const APPROVALS_NAV = { href: "/approvals", label: "Approvals", icon: ShieldCheck, hint: "Project deletion requests" };
+const ENTITLEMENTS_NAV = { href: "/entitlements", label: "Entitlements", icon: BadgeCheck, hint: "Who can create projects where" };
 
 function usePendingDeletes(admin: boolean) {
   const [n, setN] = React.useState(0);
@@ -184,14 +185,14 @@ export function SiteHeader({ user, admin = false, profile = null }: { user: stri
   const pendingUsers = usePending(admin);
   const pendingDeletes = usePendingDeletes(admin);
   const badge = (href: string) => (href === "/users" ? pendingUsers : href === "/approvals" ? pendingDeletes : 0);
-  const NAV_ITEMS = admin ? [...NAV, USERS_NAV, APPROVALS_NAV] : NAV;
+  const NAV_ITEMS = admin ? [...NAV, USERS_NAV, ENTITLEMENTS_NAV, APPROVALS_NAV] : NAV;
   return (
     <>
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col bg-ink text-slate-200 lg:flex">
         <Link href="/welcome" aria-label="R-Cloud-AI introduction" className="px-5 pt-6 pb-7 focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-sky-400">
           <Logo />
         </Link>
-        <nav aria-label="Main" className="flex-1 space-y-1 px-3">
+        <nav aria-label="Main" className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3">
           {NAV_ITEMS.map((n) => {
             const on = active(n.href);
             return (

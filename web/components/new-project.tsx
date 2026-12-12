@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { Check, ChevronRight, CircleSlash, CircleX, Eye, FileCode2, FolderPlus, FolderTree, KeyRound, ListChecks, Loader2, Network, OctagonX, PlugZap, Receipt, Sparkles, TriangleAlert, Wrench } from "lucide-react";
+import { Check, ChevronRight, CircleSlash, CircleX, Eye, FileCode2, FolderPlus, FolderTree, KeyRound, ListChecks, Loader2, Network, OctagonX, PlugZap, Receipt, ShieldAlert, Sparkles, TriangleAlert, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -17,7 +17,7 @@ import { api } from "@/lib/api";
 import { CLOUD_LABEL } from "@/lib/estate";
 import { cn } from "@/lib/utils";
 import { DeleteRequestCard } from "@/components/delete-request";
-import type { Cloud, CloudSignIn, ProjectNode, ProjectOptions, ProjectReport, ProjectSpec, StepResult, StepStatus } from "@/lib/types";
+import type { Cloud, CloudSignIn, Entitlement, ProjectNode, ProjectOptions, ProjectReport, ProjectSpec, StepResult, StepStatus } from "@/lib/types";
 
 
 // Every field starts empty; only the APIs a project can't work without are pre-selected.
@@ -146,6 +146,8 @@ export function NewProject() {
   const [signingIn, setSigningIn] = React.useState(false);
   const signinFor = React.useRef<"live" | "orgs">("live");
   const [orgs, setOrgs] = React.useState<{ id: string; name: string }[] | null>(null);
+  const [ent, setEnt] = React.useState<(Entitlement & { admin: boolean; any: boolean }) | null>(null);
+  React.useEffect(() => { api.myEntitlements().then(setEnt).catch(() => setEnt(null)); }, []);
   const [orgErr, setOrgErr] = React.useState<string | null>(null);
   const loadSignin = React.useCallback(async () => {
     const [st, o] = await Promise.all([api.cloudStatus().catch(() => null), api.projectOptions().catch(() => null)]);
@@ -195,11 +197,24 @@ export function NewProject() {
   }, [gcpSignedIn, spec.cloud]);
   // The organization's ID comes with the choice; nobody types it.
   function pickOrg(v: string) {
-    const o = orgs?.find((x) => x.id === v);
+    const o = orgChoices.find((x) => x.id === v);
     setSpec((s) => ({ ...s, org_id: o ? o.id : "", org: o ? orgSlug(o.name) : v === "none" ? "no-org" : "" }));
     setTouched((t) => new Set(t).add("org"));
   }
   const orgValue = spec.org_id || (spec.org === "no-org" ? "none" : "");
+  // Organizations to offer: the ones your Google sign-in can see, plus the ones an administrator entitled you to.
+  const orgChoices = React.useMemo(() => {
+    const m = new Map<string, { id: string; name: string }>();
+    for (const o of [...(orgs ?? []), ...(ent?.orgs ?? [])]) if (!m.has(o.id)) m.set(o.id, o);
+    return [...m.values()];
+  }, [orgs, ent]);
+  const entitledOrg = (id: string) => !!ent && (ent.admin || ent.orgs.some((o) => o.id === id));
+  const destLabel = spec.cloud === "azure" ? "Azure resource groups" : spec.org_id ? `organization ${orgChoices.find((o) => o.id === spec.org_id)?.name ?? spec.org_id}` : "projects without an organization";
+  // null = can't tell yet (no destination chosen or entitlements not loaded).
+  const entitled: boolean | null = !ent ? null : ent.admin ? true
+    : spec.cloud === "azure" ? ent.azure
+    : spec.org_id ? entitledOrg(spec.org_id)
+    : spec.org === "no-org" ? ent.no_org : null;
   function chooseLive(forWhat: "live" | "orgs" = "live") {
     signinFor.current = forWhat;
     if (connected) return forWhat === "live" ? setMode("live") : undefined;
@@ -247,6 +262,7 @@ export function NewProject() {
       return toast.error(`Fill in ${Object.keys(errs).length} more field${Object.keys(errs).length > 1 ? "s" : ""} first.`);
     }
     if (mode === "live" && !connected && !token) return toast.error(`Sign in to ${cloudName} first: choose Live.`);
+    if (mode === "live" && entitled === false) return toast.error(`You don't have an entitlement to create ${destLabel}. Ask an administrator, or use Dry run.`);
     // The server makes the project ID, service account and owner label, then every step uses its copy.
     let sp: ProjectSpec;
     try {
@@ -392,9 +408,9 @@ export function NewProject() {
                 <select id="orgpick" value={orgValue} disabled={running}
                   onChange={(e) => pickOrg(e.target.value)}
                   className="h-10 w-full rounded-lg border bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                  <option value="" disabled>{gcpSignedIn ? (orgs ? "Choose an organization" : "Loading organizations…") : "Not signed in to Google yet"}</option>
-                  {(orgs ?? []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-                  <option value="none">No organization (keep the path as labels)</option>
+                  <option value="" disabled>{orgChoices.length ? "Choose an organization" : gcpSignedIn ? (orgs ? "Choose an organization" : "Loading organizations…") : "Not signed in to Google yet"}</option>
+                  {orgChoices.map((o) => <option key={o.id} value={o.id}>{o.name}{ent && !entitledOrg(o.id) ? " (dry run only: no entitlement)" : ""}</option>)}
+                  <option value="none">No organization (keep the path as labels){ent && !ent.admin && !ent.no_org ? " (dry run only: no entitlement)" : ""}</option>
                 </select>
                 <p className="text-xs text-muted-foreground">
                   {gcpSignedIn
@@ -532,6 +548,17 @@ export function NewProject() {
                 <Button type="button" size="sm" variant="ghost" onClick={signOutCloud} disabled={running}>Sign out of {spec.cloud === "gcp" ? "Google" : "Microsoft"}</Button>
               </div>
             )}
+            {mode === "live" && entitled === false && (
+              <p role="alert" className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">
+                <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+                <span>You don&apos;t have an entitlement to create {destLabel} yet. Ask an administrator to add it on the Entitlements page. Dry run still works.</span>
+              </p>
+            )}
+            {ent && !ent.admin && (
+              <p className="text-xs text-muted-foreground">
+                Your entitlements: {[...ent.orgs.map((o) => o.name), ...(ent.no_org ? ["No organization"] : []), ...(ent.azure ? ["Azure"] : [])].join(" · ") || "none yet (dry runs only)"}
+              </p>
+            )}
             {needPasscode && (
               <Field label="Operator passcode" htmlFor="tok" hint="Live with the server's own credentials needs the passcode.">
                 <Input id="tok" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} disabled={running} />
@@ -548,7 +575,7 @@ export function NewProject() {
               {step < WIZ.length - 1 ? (
                 <Button type="button" onClick={next}>Next: {WIZ[step + 1].title}<ChevronRight /></Button>
               ) : (
-                <Button type="submit" size="lg" disabled={running || !opts}>
+                <Button type="submit" size="lg" disabled={running || !opts || (mode === "live" && entitled === false)}>
                   {running && <Loader2 className="animate-spin" />}
                   {mode === "live" ? `Create ${container} (live)` : rows ? "Run dry run again" : "Run dry run"}
                 </Button>

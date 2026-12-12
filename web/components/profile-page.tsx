@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
-import { CloudCog, FolderPlus, History, KeyRound, Loader2, LogIn, LogOut, Pencil, ShieldCheck, Trash2, UserRound } from "lucide-react";
+import { BadgeCheck, CloudCog, FolderPlus, History, KeyRound, Loader2, LogIn, LogOut, Pencil, ShieldCheck, Trash2, UserRound } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { CapsLockHint, StrengthMeter, useCapsLock } from "@/components/password-extras";
 import { toast } from "sonner";
@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 
 interface Me {
   email: string; name: string; first: string; initials: string; admin: boolean; builtin: boolean;
-  created: number | null; approved_by: string | null; approved_at: number | null; pw_changed_at: number | null; can_save: boolean;
+  created: number | null; approved_by: string | null; approved_at: number | null; pw_changed_at: number | null; can_save: boolean; cloud_email: string | null;
 }
 const CLOUD: Record<Cloud, string> = { gcp: "Google Cloud", azure: "Azure" };
 type Tab = "profile" | "password" | "clouds" | "activity";
@@ -53,6 +53,8 @@ export function ProfilePage() {
   const [me, setMe] = React.useState<Me | null>(null);
   const [editing, setEditing] = React.useState(false);
   const [name, setName] = React.useState("");
+  const [ceEdit, setCeEdit] = React.useState(false);
+  const [ce, setCe] = React.useState("");
   const [pw, setPw] = React.useState({ current: "", next: "", confirm: "" });
   const [busy, setBusy] = React.useState<string | null>(null);
   const [signin, setSignin] = React.useState<Record<Cloud, CloudSignIn> | null>(null);
@@ -62,7 +64,7 @@ export function ProfilePage() {
   const load = React.useCallback(async () => {
     const r = await fetch("/auth/me", { cache: "no-store" });
     const d = r.ok ? ((await r.json()) as Me) : null;
-    if (d) { setMe(d); setName(d.name); }
+    if (d) { setMe(d); setName(d.name); setCe(d.cloud_email ?? ""); }
     const [s, log, dr] = await Promise.all([api.cloudStatus().catch(() => null), api.projectLog().catch(() => null), api.deleteRequests().catch(() => null)]);
     setSignin(s);
     const email = d?.email ?? "";
@@ -85,6 +87,11 @@ export function ProfilePage() {
   async function saveName() {
     setBusy("name");
     try { await post({ action: "name", name }); toast.success("Name updated."); setEditing(false); await load(); window.location.reload(); }
+    catch (e) { toast.error((e as Error).message); } finally { setBusy(null); }
+  }
+  async function saveCloudEmail() {
+    setBusy("ce");
+    try { await post({ action: "cloud_email", cloud_email: ce }); toast.success(ce.trim() ? "Entitlement email saved." : "Entitlement email removed."); setCeEdit(false); await load(); }
     catch (e) { toast.error((e as Error).message); } finally { setBusy(null); }
   }
   async function savePw() {
@@ -124,6 +131,30 @@ export function ProfilePage() {
           )}
           <p className="truncate text-sm text-muted-foreground">{me.email}</p>
         </div>
+      </div>
+      <div className={cn("mt-5 rounded-xl border px-4 py-3", me.cloud_email ? "bg-muted/30" : "border-amber-500/30 bg-amber-500/10")}>
+        <div className="flex flex-wrap items-center gap-2">
+          <BadgeCheck className={cn("size-4", me.cloud_email ? "text-primary" : "text-amber-600")} aria-hidden />
+          <span className="text-sm font-medium">Entitlement email</span>
+          {!ceEdit && <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{me.cloud_email ?? "Not set"}</span>}
+          {!ceEdit && me.can_save && (
+            <Button size="sm" variant="outline" onClick={() => setCeEdit(true)}>{me.cloud_email ? <><Pencil className="size-3.5" />Change</> : "Add"}</Button>
+          )}
+        </div>
+        {ceEdit ? (
+          <form className="mt-2 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); saveCloudEmail(); }}>
+            <label htmlFor="pf-ce" className="sr-only">Entitlement email</label>
+            <Input id="pf-ce" type="email" inputMode="email" placeholder="you@gmail.com" className="min-w-0 flex-1" value={ce} onChange={(e) => setCe(e.target.value)} autoFocus />
+            <Button type="submit" size="sm" disabled={busy === "ce"}>{busy === "ce" && <Loader2 className="animate-spin" />}Save</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => { setCeEdit(false); setCe(me.cloud_email ?? ""); }}>Cancel</Button>
+          </form>
+        ) : (
+          <p className="mt-1 text-xs text-muted-foreground">
+            {me.cloud_email
+              ? "The Google or Microsoft account you use for Live runs. Administrators grant your entitlements to it."
+              : "Add the Google or Microsoft account you'll use for Live runs, so an administrator can grant your entitlements to it."}
+          </p>
+        )}
       </div>
       <dl className="mt-6 grid gap-3 text-sm sm:grid-cols-2">
         {[

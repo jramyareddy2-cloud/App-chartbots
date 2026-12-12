@@ -137,6 +137,15 @@ export interface ProjectNode {
 }
 
 /** A request to delete a real project or resource group; an administrator approves it. */
+export interface Entitlement {
+  email: string;
+  orgs: { id: string; name: string }[];
+  no_org: boolean;
+  azure: boolean;
+  updated_by?: string;
+  updated_at?: number;
+}
+
 export interface DeleteRequest {
   id: string;
   cloud: Cloud;

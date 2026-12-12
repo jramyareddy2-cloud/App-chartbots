@@ -18,6 +18,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     ...me, builtin: isEnvUser(s.email), created: a && !a.builtin ? a.created : null,
     approved_by: a?.approved_by ?? null, approved_at: a?.approved_at ?? null, pw_changed_at: a?.pw_changed_at ?? null,
+    cloud_email: a?.cloud_email ?? null,
     can_save: accountsReady(),
   }, { headers: { "cache-control": "no-store" } });
 }
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest) {
   const s = await verifySession(req.cookies.get(SESSION_COOKIE)?.value);
   if (!s) return NextResponse.json({ detail: "Sign in first." }, { status: 401 });
   if (!accountsReady()) return NextResponse.json({ detail: "Profiles can't be saved on this site yet (no account store)." }, { status: 503 });
-  const b = (await req.json().catch(() => ({}))) as { action?: string; name?: string; current?: string; next?: string };
+  const b = (await req.json().catch(() => ({}))) as { action?: string; name?: string; current?: string; next?: string; cloud_email?: string };
   const email = s.email.toLowerCase();
   const builtin = isEnvUser(email);
   const cur = await getAccount(email).catch(() => null);
@@ -37,6 +38,13 @@ export async function POST(req: NextRequest) {
     if (name.length < 2 || name.length > 60) return NextResponse.json({ detail: "Use 2-60 characters for your name." }, { status: 422 });
     await saveAccount({ ...base, name, builtin: builtin || base.builtin });
     return NextResponse.json({ ok: true, profile: await profileFor(email) });
+  }
+
+  if (b.action === "cloud_email") {
+    const ce = String(b.cloud_email ?? "").trim().toLowerCase().slice(0, 200);
+    if (ce && !/^[^\s@:,]+@[^\s@:,]+\.[^\s@:,]{2,}$/.test(ce)) return NextResponse.json({ detail: "Enter a valid email address, or leave it empty to remove it." }, { status: 422 });
+    await saveAccount({ ...base, cloud_email: ce || undefined, builtin: builtin || base.builtin });
+    return NextResponse.json({ ok: true, cloud_email: ce || null });
   }
 
   if (b.action === "password") {

@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
   const list = (accountsReady() ? await listAccounts() : []).filter((a) => !a.builtin);
   return NextResponse.json({
     ready: accountsReady(), backend: accountsBackend(),
-    accounts: list.map((a) => ({ email: a.email, name: a.name, status: a.status, created: a.created, approved_by: a.approved_by, approved_at: a.approved_at, reset_requested_at: a.reset_requested_at })),
+    accounts: list.map((a) => ({ email: a.email, name: a.name, status: a.status, created: a.created, approved_by: a.approved_by, approved_at: a.approved_at, reset_requested_at: a.reset_requested_at, cloud_email: a.cloud_email })),
   }, { headers: { "cache-control": "no-store" } });
 }
 

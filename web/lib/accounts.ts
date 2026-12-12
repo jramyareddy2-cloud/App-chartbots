@@ -11,7 +11,9 @@ export interface Account { email: string; name: string; pw: string; status: Stat
   /** A built-in administrator's own settings (name, changed password); not a sign-up. */
   builtin?: boolean; pw_changed_at?: number;
   /** Set when the person asks for a password reset on the login page; cleared when an administrator sets a new one. */
-  reset_requested_at?: number; }
+  reset_requested_at?: number;
+  /** The Google or Microsoft account the person uses for Live runs: the email entitlements and Google roles are granted to. */
+  cloud_email?: string; }
 
 const URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;

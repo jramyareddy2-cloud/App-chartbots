@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { CheckCircle2, Eye, EyeOff, Loader2, UserPlus } from "lucide-react";
+import { BadgeCheck, CheckCircle2, ChevronDown, Eye, EyeOff, Loader2, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CapsLockHint, StrengthMeter, useCapsLock } from "@/components/password-extras";
@@ -13,6 +13,8 @@ export function SignupForm({ ready }: { ready: boolean }) {
   const [password, setPassword] = React.useState("");
   const caps = useCapsLock();
   const [again, setAgain] = React.useState("");
+  const [cloudOpen, setCloudOpen] = React.useState(false);
+  const [cloudEmail, setCloudEmail] = React.useState("");
   const [show, setShow] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [done, setDone] = React.useState<string | null>(null);
@@ -26,9 +28,10 @@ export function SignupForm({ ready }: { ready: boolean }) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) return setError("Enter a valid email address.");
     if (password.length < 10) return setError("Use a password of at least 10 characters.");
     if (password !== again) return setError("The two passwords don't match.");
+    if (cloudEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cloudEmail.trim())) return setError("Enter a valid entitlement email, or leave it empty.");
     setBusy(true); setError(null);
     try {
-      const r = await fetch("/auth/signup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, email, password }) });
+      const r = await fetch("/auth/signup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, email, password, cloud_email: cloudEmail }) });
       const d = (await r.json().catch(() => ({}))) as { ok?: boolean; message?: string; error?: string };
       if (!r.ok || !d.ok) setError(d.error ?? "Couldn't create the account. Try again.");
       else setDone(d.message ?? "Request received.");
@@ -80,6 +83,25 @@ export function SignupForm({ ready }: { ready: boolean }) {
         <Input id="again" type={show ? "text" : "password"} autoComplete="new-password" className="h-11 text-base"
           value={again} onChange={(e) => setAgain(e.target.value)} disabled={!ready || busy} {...caps.handlers} />
         {again && again !== password && <p className="text-xs text-red-600 dark:text-red-400">The passwords don&rsquo;t match yet.</p>}
+      </div>
+      <div className="rounded-lg border border-dashed">
+        <button type="button" onClick={() => setCloudOpen((o) => !o)} aria-expanded={cloudOpen} aria-controls="cloud-email-box"
+          className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm font-medium text-primary">
+          <BadgeCheck className="size-4" aria-hidden />
+          <span className="flex-1">{cloudEmail ? `Entitlement email: ${cloudEmail}` : "Add an entitlement email (optional)"}</span>
+          <ChevronDown className={`size-4 transition-transform ${cloudOpen ? "rotate-180" : ""}`} aria-hidden />
+        </button>
+        {cloudOpen && (
+          <div id="cloud-email-box" className="space-y-1.5 border-t px-3 pt-3 pb-3">
+            <label htmlFor="cloud-email" className="text-sm font-medium">Entitlement email</label>
+            <Input id="cloud-email" type="email" inputMode="email" autoComplete="off" placeholder="you@gmail.com" className="h-11 text-base"
+              value={cloudEmail} onChange={(e) => setCloudEmail(e.target.value)} disabled={!ready || busy} />
+            <p className="text-xs text-muted-foreground">
+              The Google or Microsoft account you&apos;ll use to create real projects. An administrator grants your entitlements to it.
+              You can add or change it later on My profile.
+            </p>
+          </div>
+        )}
       </div>
       {error && <p role="alert" className="rounded-md border border-brick/30 bg-brick/10 px-3 py-2 text-sm text-brick">{error}</p>}
       <Button type="submit" className="h-11 w-full text-base" disabled={!ready || busy}>
