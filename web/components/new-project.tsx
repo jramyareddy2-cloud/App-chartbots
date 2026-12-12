@@ -16,11 +16,13 @@ import { useApp } from "@/components/app-provider";
 import { api } from "@/lib/api";
 import { CLOUD_LABEL } from "@/lib/estate";
 import { cn } from "@/lib/utils";
+import { DeleteRequestCard } from "@/components/delete-request";
 import type { Cloud, CloudSignIn, ProjectNode, ProjectOptions, ProjectReport, ProjectSpec, StepResult, StepStatus } from "@/lib/types";
 
-const suffix = () => Math.random().toString(36).slice(2, 6);
 
 // Every field starts empty; only the APIs a project can't work without are pre-selected.
+const orgSlug = (n: string) => n.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30);
+
 function blank(cloud: Cloud, o: ProjectOptions | null): ProjectSpec {
   return {
     cloud, project_id: "", display_name: "", region: "",
@@ -30,30 +32,22 @@ function blank(cloud: Cloud, o: ProjectOptions | null): ProjectSpec {
 }
 
 const SLUG = /^[a-z0-9][a-z0-9-]{1,29}$/;
-const RULES: Record<Cloud, { pid: RegExp; pidMsg: string; ident: RegExp; identMsg: string }> = {
-  gcp: {
-    pid: /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/, pidMsg: "6-30 lowercase letters, digits or hyphens, starting with a letter.",
-    ident: /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/, identMsg: "6-30 lowercase letters, digits or hyphens, starting with a letter.",
-  },
-  azure: {
-    pid: /^[A-Za-z0-9._()-]{1,89}[A-Za-z0-9_()-]$/, pidMsg: "Up to 90 letters, digits, '.', '_', '-' or brackets.",
-    ident: /^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/, identMsg: "3-64 letters, digits, '-' or '_'.",
-  },
+// Mirrors the server: GCP adds "-" and 4 characters to the name for the project ID, so names stop at 25.
+const RULES: Record<Cloud, { name: RegExp; nameMsg: string }> = {
+  gcp: { name: /^[a-z][a-z0-9-]{2,23}[a-z0-9]$/, nameMsg: "4-25 lowercase letters, digits or hyphens, starting with a letter." },
+  azure: { name: /^[a-z][a-z0-9-]{2,58}[a-z0-9]$/, nameMsg: "4-60 lowercase letters, digits or hyphens, starting with a letter." },
 };
 
 /** Field-by-field problems, mirroring the server's checks, so mistakes show as you type. */
 function problems(s: ProjectSpec): Record<string, string> {
   const r = RULES[s.cloud], e: Record<string, string> = {};
   const need = (k: keyof ProjectSpec, ok: boolean, msg: string) => { if (!ok) e[k] = String(s[k] ?? "") ? msg : "Required."; };
-  need("org", SLUG.test(s.org), "2-30 lowercase letters, digits or hyphens.");
+  if (s.cloud === "gcp") { if (!SLUG.test(s.org)) e.org = "Choose an organization."; }
+  else need("org", SLUG.test(s.org), "2-30 lowercase letters, digits or hyphens.");
   need("env", ["dev", "staging", "prod"].includes(s.env), "Choose one.");
   need("app", SLUG.test(s.app), "2-30 lowercase letters, digits or hyphens.");
-  need("project_id", r.pid.test(s.project_id), r.pidMsg);
-  if (s.cloud === "gcp") need("display_name", /^[A-Za-z0-9 '"!-]{4,30}$/.test(s.display_name), "4-30 letters, digits, spaces or hyphens.");
-  need("identity", r.ident.test(s.identity), r.identMsg);
+  need("display_name", r.name.test(s.display_name), r.nameMsg);
   need("region", !!s.region, "Choose one.");
-  need("owner", /^[a-z0-9_-]{1,63}$/.test(s.owner), "Lowercase letters, digits, '-' or '_'.");
-  if (s.org_id && !/^[0-9]{6,20}$/.test(s.org_id)) e.org_id = "Digits only, for example 123456789012.";
   if (s.network) need("cidr", /^(10|172|192)\.\d{1,3}\.\d{1,3}\.\d{1,3}\/(1[6-9]|2[0-4])$/.test(s.cidr), "A private range from /16 to /24, for example 10.10.0.0/20.");
   return e;
 }
@@ -112,10 +106,10 @@ const STEP_TEXT: Record<string, string> = {
 
 type Wiz = { title: string; hint: string; heading: string; sub: (c: Cloud) => string; icon: React.ComponentType<{ className?: string }>; keys: string[] };
 const WIZ: Wiz[] = [
-  { title: "Destination", hint: "Where it goes", heading: "Where should it live?", icon: FolderTree, keys: ["org", "env", "app", "org_id"],
+  { title: "Destination", hint: "Where it goes", heading: "Where should it live?", icon: FolderTree, keys: ["org", "env", "app"],
     sub: (c) => c === "gcp" ? "Pick the cloud, then the organization, environment and application folders." : "Pick the cloud, then the organization, environment and application. Azure keeps this path as tags." },
-  { title: "Project", hint: "Names and owner", heading: "Name it", icon: FolderPlus, keys: ["project_id", "display_name", "identity", "owner"],
-    sub: (c) => c === "gcp" ? "The project, its automation service account and the team that owns it." : "The resource group, its managed identity and the team that owns it." },
+  { title: "Project", hint: "Project name", heading: "Name it", icon: FolderPlus, keys: ["display_name"],
+    sub: (c) => c === "gcp" ? "Name the project. Its ID, service account and owner label are set for you." : "Name the resource group. Its managed identity and owner tag are set for you." },
   { title: "Settings", hint: "Region and services", heading: "Choose settings", icon: PlugZap, keys: ["region", "cidr"],
     sub: (c) => c === "gcp" ? "Default region, the APIs to switch on and an optional network." : "Location, the resource providers to register and an optional network." },
   { title: "Review & run", hint: "Check and start", heading: "Review and run", icon: ListChecks, keys: [],
@@ -125,7 +119,6 @@ const WIZ: Wiz[] = [
 export function NewProject() {
   const { refresh, operatorToken: token, setOperatorToken: setToken } = useApp();
   const [opts, setOpts] = React.useState<ProjectOptions | null>(null);
-  const [sfx] = React.useState(suffix);
   const [spec, setSpec] = React.useState<ProjectSpec>(() => blank("gcp", null));
   const [tried, setTried] = React.useState(false);
   const [step, setStep] = React.useState(0);
@@ -143,7 +136,6 @@ export function NewProject() {
   const [report, setReport] = React.useState<ProjectReport | null>(null);
   const [surfaces, setSurfaces] = React.useState<Surfaces>({});
   const [ranSpec, setRanSpec] = React.useState<{ spec: ProjectSpec; mode: "dry" | "live" } | null>(null);
-  const [confirmDelete, setConfirmDelete] = React.useState(false);
 
   React.useEffect(() => {
     api.projectOptions().then((o) => { setOpts(o); setSpec((s) => ({ ...s, apis: blank(s.cloud, o).apis })); }).catch(() => toast.error("The API is not reachable"));
@@ -155,7 +147,6 @@ export function NewProject() {
   const signinFor = React.useRef<"live" | "orgs">("live");
   const [orgs, setOrgs] = React.useState<{ id: string; name: string }[] | null>(null);
   const [orgErr, setOrgErr] = React.useState<string | null>(null);
-  const [manualOrg, setManualOrg] = React.useState(false);
   const loadSignin = React.useCallback(async () => {
     const [st, o] = await Promise.all([api.cloudStatus().catch(() => null), api.projectOptions().catch(() => null)]);
     if (st) setSignin(st);
@@ -198,14 +189,17 @@ export function NewProject() {
       // One organization: use it by default, so projects land in its env / app folders.
       // "No organization" stays available in the drop-down.
       if (r.orgs.length === 1) setSpec((sp) => (sp.cloud === "gcp" && !sp.org_id
-        ? { ...sp, org_id: r.orgs[0].id, org: r.orgs[0].name.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30) }
+        ? { ...sp, org_id: r.orgs[0].id, org: orgSlug(r.orgs[0].name) }
         : sp));
     }).catch(() => setOrgErr("Could not list organizations."));
   }, [gcpSignedIn, spec.cloud]);
-  function pickOrg(o: { id: string; name: string } | null) {
-    set("org_id", o ? o.id : "");
-    if (o) set("org", o.name.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30));
+  // The organization's ID comes with the choice; nobody types it.
+  function pickOrg(v: string) {
+    const o = orgs?.find((x) => x.id === v);
+    setSpec((s) => ({ ...s, org_id: o ? o.id : "", org: o ? orgSlug(o.name) : v === "none" ? "no-org" : "" }));
+    setTouched((t) => new Set(t).add("org"));
   }
+  const orgValue = spec.org_id || (spec.org === "no-org" ? "none" : "");
   function chooseLive(forWhat: "live" | "orgs" = "live") {
     signinFor.current = forWhat;
     if (connected) return forWhat === "live" ? setMode("live") : undefined;
@@ -229,22 +223,19 @@ export function NewProject() {
 
   const set = <K extends keyof ProjectSpec>(k: K, v: ProjectSpec[K]) => { setSpec((s) => ({ ...s, [k]: v })); setTouched((t) => new Set(t).add(k)); };
   const switchCloud = (c: Cloud) => {
-    setSpec((s) => ({ ...blank(c, opts), org: s.org, env: s.env, app: s.app, owner: s.owner }));
-    setMode("dry"); setTried(false); setTouched(new Set(["org", "env", "app", "owner"]));
+    // Organizations differ per cloud: GCP's come from the console, Azure's is a tag you type.
+    setSpec((s) => ({ ...blank(c, opts), env: s.env, app: s.app }));
+    setMode("dry"); setTried(false); setTouched(new Set(["env", "app"]));
   };
   const errs = problems(spec);
   const show = (k: string) => (tried || touched.has(k) ? errs[k] : undefined);
-  const required = ["org", "env", "app", "project_id", ...(spec.cloud === "gcp" ? ["display_name"] : []), "identity", "region", "owner", ...(spec.network ? ["cidr"] : [])];
+  const required = ["org", "env", "app", "display_name", "region", ...(spec.network ? ["cidr"] : [])];
   const done = required.filter((k) => !errs[k]).length;
   const pathReady = !errs.org && !errs.env && !errs.app;
+  // A new name means a new project: forget any ID the server made for the old one.
+  const setName = (v: string) => { setSpec((s) => ({ ...s, display_name: v, project_id: "", identity: "" })); setTouched((t) => new Set(t).add("display_name")); };
   function suggest() {
-    const id = spec.cloud === "gcp" ? `${spec.app}-${spec.env}-${sfx}`.slice(0, 30).replace(/-+$/, "") : `rg-${spec.org}-${spec.app}-${spec.env}`;
-    setSpec((s) => ({
-      ...s, project_id: id,
-      display_name: s.display_name || (s.cloud === "gcp" ? `${s.app} ${s.env}`.slice(0, 30) : ""),
-      identity: s.identity || (s.cloud === "gcp" ? `${s.app}-automation`.slice(0, 30) : `id-${s.app}-${s.env}`),
-    }));
-    setTouched((t) => new Set([...t, "project_id", "display_name", "identity"]));
+    setName(spec.cloud === "gcp" ? `${spec.app}-${spec.env}-001`.slice(0, 25).replace(/-+$/, "") : `rg-${spec.app}-${spec.env}`);
   }
   const catalog = opts?.apis[spec.cloud] ?? [];
   const toggleApi = (id: string) => set("apis", spec.apis.includes(id) ? spec.apis.filter((a) => a !== id) : [...spec.apis, id]);
@@ -256,10 +247,18 @@ export function NewProject() {
       return toast.error(`Fill in ${Object.keys(errs).length} more field${Object.keys(errs).length > 1 ? "s" : ""} first.`);
     }
     if (mode === "live" && !connected && !token) return toast.error(`Sign in to ${cloudName} first: choose Live.`);
-    const steps = opts.steps[spec.cloud];
+    // The server makes the project ID, service account and owner label, then every step uses its copy.
+    let sp: ProjectSpec;
+    try {
+      sp = (await api.projectValidate(spec)).spec;
+    } catch (e) {
+      return toast.error(e instanceof Error ? e.message : "Check the form.");
+    }
+    setSpec(sp);
+    const steps = opts.steps[sp.cloud];
     const list: Row[] = steps.map((s) => ({ id: s.id, label: s.label, status: "wait" }));
     setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-    setRows(list); setRunning(true); setStopped(false); setTf(null); setCost(null); setReport(null); setSurfaces({}); setConfirmDelete(false);
+    setRows(list); setRunning(true); setStopped(false); setTf(null); setCost(null); setReport(null); setSurfaces({});
     const update = (id: string, patch: Partial<Row>) => setRows((r) => r && r.map((x) => (x.id === id ? { ...x, ...patch } : x)));
     let ctx: Record<string, unknown> = {};
     let halted = false;
@@ -267,9 +266,10 @@ export function NewProject() {
       for (const s of steps) {
         if (halted) break;
         update(s.id, { status: "run" });
+        window.dispatchEvent(new Event("rca-activity"));
         if (s.id === "report" || s.id === "remediation") {
           if (s.id === "report") {
-            const rep = await api.projectReport(spec, ctx);
+            const rep = await api.projectReport(sp, ctx);
             setReport(rep);
             setSurfaces(apply({}, [...rep.report, ...rep.remediation]).surfaces);
             update("report", { status: "done", res: { status: "done", summary: `${rep.passes} pass, ${rep.warns} to fix${rep.by === "claude" ? " · summarized by Claude" : ""}.`, details: [], ctx } });
@@ -280,10 +280,11 @@ export function NewProject() {
         }
         let res: StepResult | null = null;
         for (let attempt = 0; attempt < 40; attempt++) {
-          res = await api.projectStep(spec, s.id, ctx, mode, mode === "live" ? token : undefined);
+          res = await api.projectStep(sp, s.id, ctx, mode, mode === "live" ? token : undefined);
           ctx = res.ctx;
           if (res.status !== "pending") break;
           update(s.id, { status: "pending", res });
+          window.dispatchEvent(new Event("rca-activity"));
           await new Promise((r) => setTimeout(r, 2500));
         }
         if (!res) break;
@@ -296,7 +297,7 @@ export function NewProject() {
           toast.error(`${s.label} failed. Later steps were not run.`);
         }
       }
-      setRanSpec({ spec, mode });
+      setRanSpec({ spec: sp, mode });
       setStopped(true);
       loadTree();
       if (mode === "live") await refresh();
@@ -308,22 +309,7 @@ export function NewProject() {
     }
   }
 
-  async function remove() {
-    if (!ranSpec) return;
-    if (!confirmDelete) return setConfirmDelete(true);
-    try {
-      const r = await api.projectDelete(ranSpec.spec, token);
-      toast(r.message);
-      setConfirmDelete(false);
-      loadTree();
-      await refresh();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Delete failed");
-    }
-  }
-
   const container = spec.cloud === "gcp" ? "project" : "resource group";
-  const identityLabel = spec.cloud === "gcp" ? "Service account ID" : "Managed identity name";
 
   const go = (i: number) => { if (!running) setStep(i); };
   function next() {
@@ -339,11 +325,9 @@ export function NewProject() {
   const summary: [string, React.ReactNode, number][] = [
     ["Cloud", CLOUD_LABEL[spec.cloud], 0],
     ["Destination", `${spec.org || "—"} / ${spec.env || "—"} / ${spec.app || "—"}`, 0],
-    ...(spec.cloud === "gcp" ? [["Organization ID", spec.org_id || "none (path kept as labels)", 0] as [string, string, number]] : []),
-    [spec.cloud === "gcp" ? "Project ID" : "Resource group", spec.project_id || "—", 1],
-    ...(spec.cloud === "gcp" ? [["Project name", spec.display_name || "—", 1] as [string, string, number]] : []),
-    [identityLabel, spec.identity || "—", 1],
-    ["Owner", spec.owner || "—", 1],
+    [spec.cloud === "gcp" ? "Project name" : "Resource group", spec.display_name || "—", 1],
+    ...(spec.cloud === "gcp" ? [["Project ID", spec.project_id || (spec.display_name ? `${spec.display_name}-xxxx (made when you run)` : "—"), 1] as [string, string, number]] : []),
+    ["Owner label", "site administrator", 1],
     [spec.cloud === "gcp" ? "Region" : "Location", spec.region || "—", 2],
     [spec.cloud === "gcp" ? "APIs" : "Providers", `${spec.apis.length} selected`, 2],
     ["Network", spec.network ? spec.cidr || "on, no range yet" : "off", 2],
@@ -402,86 +386,68 @@ export function NewProject() {
                       </button>
                     ))}
                   </div>
-            {spec.cloud === "gcp" && (
-              <Field label="Google Cloud organization (optional)" htmlFor="orgpick" error={show("org_id")}
-                hint="Folders only exist inside an organization. With none, the org / env / app path is kept as labels.">
-                {gcpSignedIn && orgs && !manualOrg ? (
-                  <div className="space-y-2">
-                    <select id="orgpick" value={spec.org_id} disabled={running}
-                      onChange={(e) => pickOrg(orgs.find((o) => o.id === e.target.value) ?? null)}
-                      className="h-10 w-full rounded-lg border bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                      <option value="">No organization (keep the path as labels)</option>
-                      {orgs.map((o) => <option key={o.id} value={o.id}>{o.name} · {o.id}</option>)}
-                    </select>
-                    <p className="text-xs text-muted-foreground">
-                      {orgs.length ? `${orgs.length} organization${orgs.length > 1 ? "s" : ""} visible to ${signin?.gcp.who}.` : `No organizations are visible to ${signin?.gcp.who}.`}{" "}
-                      <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => setManualOrg(true)}>Enter an ID instead</button>
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    <Input id="orgpick" inputMode="numeric" placeholder="e.g. 123456789012" value={spec.org_id} onChange={(e) => set("org_id", e.target.value.trim())} disabled={running} />
-                    <p className="text-xs text-muted-foreground">
-                      {orgErr ? `${orgErr} ` : ""}
-                      {gcpSignedIn
-                        ? <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => setManualOrg(false)}>Pick from a list</button>
-                        : signin?.gcp.configured
-                          ? <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => chooseLive("orgs")} disabled={running || signingIn}>
-                              {signingIn ? "Waiting for sign-in…" : "Sign in to Google to pick from your organizations"}
-                            </button>
-                          : null}
-                    </p>
-                  </div>
-                )}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Organization" htmlFor="org" error={show("org")} ok={!errs.org}>
+            {spec.cloud === "gcp" ? (
+              <Field label="Organization" htmlFor="orgpick" error={show("org")} ok={!errs.org}
+                hint="From your Google Cloud console. The env and app folders are created inside it.">
+                <select id="orgpick" value={orgValue} disabled={running}
+                  onChange={(e) => pickOrg(e.target.value)}
+                  className="h-10 w-full rounded-lg border bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <option value="" disabled>{gcpSignedIn ? (orgs ? "Choose an organization" : "Loading organizations…") : "Not signed in to Google yet"}</option>
+                  {(orgs ?? []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                  <option value="none">No organization (keep the path as labels)</option>
+                </select>
+                <p className="text-xs text-muted-foreground">
+                  {gcpSignedIn
+                    ? orgErr ?? (orgs ? (orgs.length ? `${orgs.length} organization${orgs.length > 1 ? "s" : ""} in ${signin?.gcp.who}'s Google Cloud console.` : `No organizations in ${signin?.gcp.who}'s Google Cloud console.`) : "")
+                    : signin?.gcp.configured
+                      ? <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => chooseLive("orgs")} disabled={running || signingIn}>
+                          {signingIn ? "Waiting for sign-in…" : "Sign in to Google to load your organizations"}
+                        </button>
+                      : "Google sign-in isn't set up on this site."}
+                </p>
+              </Field>
+            ) : (
+              <Field label="Organization" htmlFor="org" error={show("org")} ok={!errs.org} hint="Saved as a tag on the resource group.">
                 <Input id="org" placeholder="e.g. acme" value={spec.org} onChange={(e) => set("org", e.target.value.toLowerCase())} disabled={running} />
               </Field>
-              <Field label="Application" htmlFor="app" error={show("app")} ok={!errs.app}>
-                <Input id="app" placeholder="e.g. payments" value={spec.app} onChange={(e) => set("app", e.target.value.toLowerCase())} disabled={running} />
-              </Field>
-            </div>
+            )}
+            <Field label="Application" htmlFor="app" error={show("app")} ok={!errs.app}>
+              <Input id="app" placeholder="e.g. payments" value={spec.app} onChange={(e) => set("app", e.target.value.toLowerCase())} disabled={running} />
+            </Field>
             <Field label="Environment" error={show("env")} ok={!errs.env}>
               <div className="flex gap-2">
                 {["dev", "staging", "prod"].map((e) => <Chip key={e} on={spec.env === e} onClick={() => set("env", e)} disabled={running}>{e}</Chip>)}
               </div>
             </Field>
-              </Field>
-            )}
                 </>
               )}
 
               {step === 1 && (
                 <>
-            {pathReady && !spec.project_id && (
+            {pathReady && !spec.display_name && (
               <button type="button" onClick={suggest} disabled={running}
                 className="rca-fade-up flex w-full items-center gap-2 rounded-lg border border-dashed border-primary/50 bg-primary/5 px-3 py-2 text-left text-sm text-primary hover:bg-primary/10">
-                <Sparkles className="size-4" aria-hidden /> Suggest names from {spec.app} / {spec.env}
+                <Sparkles className="size-4" aria-hidden /> Suggest a name from {spec.app} / {spec.env}
               </button>
             )}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label={spec.cloud === "gcp" ? "Project ID" : "Resource group name"} htmlFor="pid" error={show("project_id")} ok={!errs.project_id}
-                hint={spec.cloud === "gcp" ? "Unique across all of Google Cloud; can't be changed later." : "Unique in your subscription."}>
-                <Input id="pid" placeholder={spec.cloud === "gcp" ? "e.g. payments-dev-01" : "e.g. rg-acme-payments-dev"} value={spec.project_id} onChange={(e) => set("project_id", e.target.value)} disabled={running} />
-              </Field>
-              {spec.cloud === "gcp" ? (
-                <Field label="Project name" htmlFor="pname" error={show("display_name")} ok={!errs.display_name}>
-                  <Input id="pname" placeholder="e.g. Payments dev" value={spec.display_name} onChange={(e) => set("display_name", e.target.value)} disabled={running} />
-                </Field>
-              ) : (
-                <Field label={identityLabel} htmlFor="ident" error={show("identity")} ok={!errs.identity}>
-                  <Input id="ident" placeholder="e.g. id-payments-dev" value={spec.identity} onChange={(e) => set("identity", e.target.value)} disabled={running} />
-                </Field>
-              )}
-            </div>
-            {spec.cloud === "gcp" && (
-              <Field label={identityLabel} htmlFor="ident" hint="Created with no keys and no roles." error={show("identity")} ok={!errs.identity}>
-                <Input id="ident" placeholder="e.g. payments-automation" value={spec.identity} onChange={(e) => set("identity", e.target.value)} disabled={running} />
-              </Field>
-            )}
-            <Field label="Owner label" htmlFor="owner" error={show("owner")} ok={!errs.owner} hint="The team that owns it; added as a label for cost and ownership reports.">
-              <Input id="owner" placeholder="e.g. platform-team" value={spec.owner} onChange={(e) => set("owner", e.target.value.toLowerCase())} disabled={running} />
+            <Field label={spec.cloud === "gcp" ? "Project name" : "Resource group name"} htmlFor="pname" error={show("display_name")} ok={!errs.display_name}
+              hint={spec.cloud === "gcp" ? "4-25 lowercase letters, digits or hyphens. The project ID is made from it when you run." : "4-60 lowercase letters, digits or hyphens."}>
+              <Input id="pname" placeholder={spec.cloud === "gcp" ? "e.g. rcloud-dev-001" : "e.g. rg-rcloud-dev"} value={spec.display_name}
+                onChange={(e) => setName(e.target.value.toLowerCase().replace(/\s+/g, "-"))} disabled={running} autoComplete="off" />
             </Field>
+            <div className="rounded-lg border bg-muted/40 p-4 text-sm">
+              <p className="font-medium">Set automatically</p>
+              <ul className="mt-2 space-y-1.5 text-muted-foreground">
+                {spec.cloud === "gcp" && (
+                  <li><span className="text-foreground">Project ID:</span>{" "}
+                    <code className="font-mono text-xs">{spec.project_id || (spec.display_name && !errs.display_name ? `${spec.display_name}-xxxx` : "your project name + 4 random characters")}</code>
+                    {!spec.project_id && " (the 4 characters are chosen when you run)"}
+                  </li>
+                )}
+                <li><span className="text-foreground">{spec.cloud === "gcp" ? "Service account" : "Managed identity"}:</span> made from the project name, with no keys and no roles.</li>
+                <li><span className="text-foreground">Owner label:</span> the site administrator.</li>
+              </ul>
+            </div>
                 </>
               )}
 
@@ -594,18 +560,18 @@ export function NewProject() {
             <div className="space-y-2">
               <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Destination</p>
               <nav aria-label="Destination path" className="flex flex-wrap items-center gap-1 text-sm">
-                {[["org", spec.org, "organization"], ["env", spec.env, "environment"], ["app", spec.app, "application"], ["project_id", spec.project_id, "project"]].map(([k, v, ph], i) => (
+                {[["org", spec.org, "organization"], ["env", spec.env, "environment"], ["app", spec.app, "application"], ["display_name", spec.project_id || spec.display_name, "project"]].map(([k, v, ph], i) => (
                   <React.Fragment key={k}>
                     {i > 0 && <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden />}
                     <span className={cn("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5",
                       v && !errs[k] ? "bg-card font-medium shadow-sm ring-1 ring-border" : "border border-dashed text-muted-foreground italic")}>
-                      {k === "project_id" ? <FolderPlus className="size-3.5" aria-hidden /> : <FolderTree className="size-3.5" aria-hidden />}{v || ph}
+                      {k === "display_name" ? <FolderPlus className="size-3.5" aria-hidden /> : <FolderTree className="size-3.5" aria-hidden />}{v || ph}
                     </span>
                   </React.Fragment>
                 ))}
               </nav>
             </div>
-            <ProjectTree nodes={tree} preview={{ cloud: spec.cloud, org: spec.org, env: spec.env, app: spec.app, project_id: spec.project_id }} />
+            <ProjectTree nodes={tree} preview={{ cloud: spec.cloud, org: spec.org, env: spec.env, app: spec.app, project_id: spec.project_id || spec.display_name }} />
           </aside>
         </div>
       </div>
@@ -662,10 +628,7 @@ export function NewProject() {
 
           {stopped && ranSpec?.mode === "live" && (
             <div className="flex flex-wrap items-center gap-3">
-              <Button variant={confirmDelete ? "destructive" : "outline"} onClick={remove}>
-                {confirmDelete ? `Yes, delete ${ranSpec.spec.project_id}` : `Delete this ${ranSpec.spec.cloud === "gcp" ? "project" : "resource group"}`}
-              </Button>
-              {confirmDelete && <Button variant="ghost" onClick={() => setConfirmDelete(false)}>Keep it</Button>}
+              <DeleteRequestCard cloud={ranSpec.spec.cloud} projectId={ranSpec.spec.project_id} compact />
             </div>
           )}
 

@@ -5,11 +5,13 @@ import Link from "next/link";
 import { CheckCircle2, Eye, EyeOff, Loader2, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CapsLockHint, StrengthMeter, useCapsLock } from "@/components/password-extras";
 
 export function SignupForm({ ready }: { ready: boolean }) {
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
+  const caps = useCapsLock();
   const [again, setAgain] = React.useState("");
   const [show, setShow] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
@@ -64,18 +66,20 @@ export function SignupForm({ ready }: { ready: boolean }) {
         <label htmlFor="password" className="text-sm font-medium">Password</label>
         <div className="relative">
           <Input id="password" type={show ? "text" : "password"} autoComplete="new-password" className="h-11 pr-12 text-base"
-            value={password} onChange={(e) => setPassword(e.target.value)} disabled={!ready || busy} aria-describedby="pw-hint" />
+            value={password} onChange={(e) => setPassword(e.target.value)} disabled={!ready || busy} aria-describedby="pw-hint" {...caps.handlers} />
           <button type="button" onClick={() => setShow((s) => !s)} aria-label={show ? "Hide password" : "Show password"} aria-pressed={show}
             className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-md text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
             {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
           </button>
         </div>
-        <p id="pw-hint" className="text-xs text-muted-foreground">At least 10 characters.</p>
+        <CapsLockHint on={caps.on} />
+        <StrengthMeter id="pw-hint" password={password} />
       </div>
       <div className="space-y-1.5">
         <label htmlFor="again" className="text-sm font-medium">Confirm password</label>
         <Input id="again" type={show ? "text" : "password"} autoComplete="new-password" className="h-11 text-base"
-          value={again} onChange={(e) => setAgain(e.target.value)} disabled={!ready || busy} />
+          value={again} onChange={(e) => setAgain(e.target.value)} disabled={!ready || busy} {...caps.handlers} />
+        {again && again !== password && <p className="text-xs text-red-600 dark:text-red-400">The passwords don&rsquo;t match yet.</p>}
       </div>
       {error && <p role="alert" className="rounded-md border border-brick/30 bg-brick/10 px-3 py-2 text-sm text-brick">{error}</p>}
       <Button type="submit" className="h-11 w-full text-base" disabled={!ready || busy}>

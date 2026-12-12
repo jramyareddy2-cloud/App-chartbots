@@ -153,6 +153,28 @@ class Store:
         rows.append({**p, "ts": now_ms()})
         await self.b.set("meridian:projects", json.dumps(rows[-200:]))
 
+    async def project_log(self) -> list[dict]:
+        raw = await self.b.get("meridian:project-log")
+        return json.loads(raw) if raw else []
+
+    async def log_project(self, p: dict) -> None:
+        """Every project New project creates, newest first: kept after the project is deleted."""
+        await self.b.set("meridian:project-log", json.dumps([{**p, "ts": now_ms()}] + (await self.project_log())[:199]))
+
+    async def delete_requests(self) -> list[dict]:
+        raw = await self.b.get("meridian:delete-requests")
+        return json.loads(raw) if raw else []
+
+    async def save_delete_requests(self, rows: list[dict]) -> None:
+        await self.b.set("meridian:delete-requests", json.dumps(rows[:200]))
+
+    async def mark_project_deleted(self, cloud: str, project_id: str, by: str) -> None:
+        log = await self.project_log()
+        for p in log:
+            if p["cloud"] == cloud and p["project_id"] == project_id and not p.get("deleted_at"):
+                p.update(deleted_at=now_ms(), deleted_by=by)
+        await self.b.set("meridian:project-log", json.dumps(log))
+
     async def remove_project(self, cloud: str, project_id: str) -> None:
         rows = [x for x in await self.projects() if not (x["cloud"] == cloud and x["project_id"] == project_id)]
         await self.b.set("meridian:projects", json.dumps(rows))

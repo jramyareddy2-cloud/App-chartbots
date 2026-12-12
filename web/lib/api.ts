@@ -1,4 +1,4 @@
-import type { A2Message, Catalog, Cloud, CloudSignIn, EstateEvent, Health, ProjectNode, ProjectOptions, ProjectReport, ProjectSpec, Resource, RunbookState, Spec, StepResult, Target, TargetInfo, TargetPlan, UserAction } from "./types";
+import type { A2Message, Catalog, Cloud, CloudSignIn, EstateEvent, Health, DeleteRequest, ProjectLogEntry, ProjectNode, ProjectOptions, ProjectReport, ProjectSpec, Resource, RunbookState, Spec, StepResult, Target, TargetInfo, TargetPlan, UserAction } from "./types";
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -47,6 +47,11 @@ export const api = {
   cloudStatus: () => call<Record<Cloud, CloudSignIn>>("/auth/cloud/status"),
   cloudSignOut: (cloud: Cloud) => call<{ ok: boolean }>("/auth/cloud/status", { method: "POST", body: JSON.stringify({ cloud }), headers: { "content-type": "application/json" } }),
   projectTree: () => call<{ projects: ProjectNode[] }>("/api/projects/tree"),
+  projectLog: () => call<{ log: ProjectLogEntry[] }>("/api/projects/log"),
+  deleteRequests: () => call<{ requests: DeleteRequest[]; admin: boolean }>("/api/projects/delete-requests"),
+  requestDelete: (cloud: Cloud, project_id: string, reason = "") => post<DeleteRequest>("/api/projects/delete-requests", { cloud, project_id, reason }),
+  decideDelete: (id: string, action: "approve" | "reject") => post<DeleteRequest>(`/api/projects/delete-requests/${id}`, { action }),
+  projectValidate: (spec: ProjectSpec) => post<{ spec: ProjectSpec }>("/api/projects/validate", { spec, ctx: {} }),
   projectStep: (spec: ProjectSpec, step: string, ctx: Record<string, unknown>, mode: "dry" | "live", token?: string) =>
     call<StepResult>("/api/projects/step", {
       method: "POST",

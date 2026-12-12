@@ -183,3 +183,7 @@ To let the API act on real accounts later, give it a GCP service account and an 
 | `POST /api/estate/reset` | Restore the starting sandbox |
 | `GET /api/projects/options`, `POST /api/projects/step`, `/report`, `/delete` | The zero-cost new-project workflow, one step per request |
 | `GET /api/targets`, `POST /api/targets/plan` | Real target projects for Add a resource; readiness checks and Terraform, never applied |
+
+## TODO
+
+- Test the 3-minute idle sign-out end to end in a browser: the warning at 2:30, sign-out at 3:00 with the "inactivity" notice on the login page, and activity in one tab keeping other tabs signed in. The server-side check (a stale activity stamp signs the session out) is already tested.

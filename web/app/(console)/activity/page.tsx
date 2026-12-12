@@ -5,6 +5,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { Activity, CircleCheckBig, Info, Rocket, Stethoscope, TriangleAlert } from "lucide-react";
 import { PageBanner } from "@/components/page-banner";
+import { ProjectActivity } from "@/components/project-activity";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CodeBlock } from "@/components/code-block";
@@ -57,6 +58,8 @@ export default function ActivityPage() {
           </Link>
         </section>
       )}
+
+      <ProjectActivity />
 
       <div className="border bg-card">
         <Table>

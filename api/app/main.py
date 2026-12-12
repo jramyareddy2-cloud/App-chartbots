@@ -9,6 +9,7 @@ load_dotenv()  # api/.env for local runs; real environment variables win
 import hmac
 import json
 import time
+import uuid
 import os
 from typing import Any
 
@@ -42,7 +43,10 @@ async def require_site_key(request, call_next):
     # Cloud tokens from the person's own sign-in, forwarded by the website. Only trusted when the
     # site key matched (or no key is configured, as in local development).
     projects.USER.set({"gcp": request.headers.get("x-cloud-gcp") or None,
-                       "azure": request.headers.get("x-cloud-azure") or None})
+                       "azure": request.headers.get("x-cloud-azure") or None,
+                       "email": (request.headers.get("x-rca-user") or "").strip().lower()[:120] or None,
+                       "owner": (request.headers.get("x-rca-owner") or "").strip().lower()[:120] or None,
+                       "admin": request.headers.get("x-rca-admin") == "1"})
     return await call_next(request)
 
 
@@ -270,6 +274,11 @@ async def project_orgs() -> dict:
     return {"signed_in": True, "orgs": [o for o in orgs if o["state"] in (None, "ACTIVE")]}
 
 
+@app.get("/api/projects/log")
+async def project_log() -> dict:
+    return {"log": (await store.project_log())[:100]}
+
+
 @app.get("/api/projects/tree")
 async def project_tree() -> dict:
     return {"projects": await store.projects()}
@@ -305,8 +314,14 @@ async def project_report(body: ProjectReport) -> dict:
     return {**out, "by": "claude" if summary else "rules", "note": note}
 
 
+def _admin() -> None:
+    if not projects.USER.get().get("admin"):
+        raise HTTPException(403, "Only an administrator can delete projects. Request a deletion instead.")
+
+
 @app.post("/api/projects/delete")
 async def project_delete(body: ProjectReport, x_operator_token: str | None = Header(default=None)) -> dict:
+    _admin()
     s = _spec(body.spec)
     await _live_ok(s["cloud"], x_operator_token)
     try:
@@ -315,6 +330,76 @@ async def project_delete(body: ProjectReport, x_operator_token: str | None = Hea
         return {"ok": True, "message": msg}
     except projects.CloudError as e:
         raise HTTPException(502, f"{e} (HTTP {e.status})")
+
+
+# ---------------------------------------------------------------- deletion requests (an administrator approves)
+
+class DeleteRequest(BaseModel):
+    cloud: str
+    project_id: str
+    reason: str = ""
+
+
+class DeleteDecision(BaseModel):
+    action: str
+
+
+@app.get("/api/projects/delete-requests")
+async def delete_requests() -> dict:
+    return {"requests": await store.delete_requests(), "admin": bool(projects.USER.get().get("admin"))}
+
+
+@app.post("/api/projects/delete-requests")
+async def request_delete(body: DeleteRequest) -> dict:
+    pid = body.project_id.strip()
+    ok = {"gcp": projects.GCP_ID, "azure": projects.AZ_RG}.get(body.cloud)
+    if not ok or not ok.match(pid):
+        raise HTTPException(422, "That isn't a valid project ID or resource group name.")
+    who = projects.USER.get().get("email") or "unknown"
+    rows = await store.delete_requests()
+    if any(r["cloud"] == body.cloud and r["project_id"] == pid and r["status"] in ("pending", "failed") for r in rows):
+        raise HTTPException(409, f"A deletion request for {pid} is already waiting for an administrator.")
+    req = {"id": uuid.uuid4().hex[:10], "cloud": body.cloud, "project_id": pid, "reason": body.reason.strip()[:300],
+           "requested_by": who, "requested_at": int(time.time() * 1000), "status": "pending"}
+    await store.save_delete_requests([req] + rows)
+    await store.event("info", f"Deletion of {pid} ({CLOUDS[body.cloud]['label']}) requested by {who}; waiting for an administrator")
+    return req
+
+
+@app.post("/api/projects/delete-requests/{rid}")
+async def decide_delete(rid: str, body: DeleteDecision) -> dict:
+    _admin()
+    rows = await store.delete_requests()
+    req = next((r for r in rows if r["id"] == rid), None)
+    if not req:
+        raise HTTPException(404, "No such request.")
+    if req["status"] not in ("pending", "failed"):
+        raise HTTPException(409, f"This request is already {req['status']}.")
+    who = projects.USER.get().get("email") or "unknown"
+    req.update(decided_by=who, decided_at=int(time.time() * 1000))
+    if body.action == "reject":
+        req["status"] = "rejected"
+        await store.save_delete_requests(rows)
+        await store.event("info", f"Deletion of {req['project_id']} rejected by {who} (requested by {req['requested_by']})")
+        return req
+    if body.action != "approve":
+        raise HTTPException(400, "Choose approve or reject.")
+    cloud = req["cloud"]
+    if not projects.user_token(cloud):
+        raise HTTPException(400, f"Sign in to {CLOUDS[cloud]['label']} first (the sign-in button on this page), then approve. "
+                                 "The deletion runs with your own sign-in.")
+    await _live_ok(cloud, None)
+    try:
+        req["message"] = await projects.delete({"cloud": cloud, "project_id": req["project_id"]})
+        req["status"] = "deleted"
+        await store.remove_project(cloud, req["project_id"])
+        await store.mark_project_deleted(cloud, req["project_id"], who)
+        await store.event("ok", f"Deleted {req['project_id']} ({CLOUDS[cloud]['label']}): requested by {req['requested_by']}, approved by {who}")
+    except projects.CloudError as e:
+        req.update(status="failed", message=f"{e} (HTTP {e.status})")
+        await store.event("fail", f"Deleting {req['project_id']} failed after approval by {who}: {e}")
+    await store.save_delete_requests(rows)
+    return req
 
 
 # ---------------------------------------------------------------- target projects for "Add a resource"

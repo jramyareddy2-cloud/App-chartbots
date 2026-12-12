@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, BookOpen, LayoutDashboard, LogOut, Rocket, Stethoscope, Users } from "lucide-react";
+import { Activity, BookOpen, ChevronsUpDown, CircleHelp, CloudCog, Compass, History, KeyRound, LayoutDashboard, LogOut, Rocket, ShieldCheck, Stethoscope, UserRound, Users } from "lucide-react";
 import { useApp } from "./app-provider";
 import { Logo, LogoMark } from "./logo";
 import { cn } from "@/lib/utils";
@@ -67,38 +67,110 @@ function StatusList({ compact = false, mode }: { compact?: boolean; mode: { valu
 }
 
 /** Desktop sidebar (lg and up) and a compact top bar with tabs on smaller screens. */
-function SignOut({ user, compact = false }: { user: string | null; compact?: boolean }) {
+type Who = { name: string; initials: string } | null;
+
+/** Round avatar with the person's initials, e.g. "RR" for Ramya R. */
+function Avatar({ who, size = "md" }: { who: Who; size?: "sm" | "md" }) {
+  return (
+    <span aria-hidden className={cn("grid shrink-0 place-items-center rounded-full bg-gradient-to-br from-blue-600 to-cyan-400 font-semibold tracking-wide text-white ring-2 ring-white/20",
+      size === "sm" ? "size-9 text-[12px]" : "size-10 text-[13px]")}>
+      {who?.initials ?? "?"}
+    </span>
+  );
+}
+
+/** The account menu: opens from the round avatar, in the sidebar (upwards) and on phones (downwards). */
+function SignOut({ user, who, admin = false, compact = false }: { user: string | null; who: Who; admin?: boolean; compact?: boolean }) {
+  const [open, setOpen] = React.useState(false);
+  const box = React.useRef<HTMLDivElement>(null);
+  const path = usePathname();
+  React.useEffect(() => setOpen(false), [path]);
+  React.useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away); document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  const item = "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-sm text-foreground hover:bg-muted focus-visible:bg-muted focus-visible:outline-none";
+  const menu = (
+    <div role="menu" aria-label="Account" className={cn("absolute z-50 w-64 rounded-xl border bg-card p-1.5 text-foreground shadow-2xl",
+      compact ? "top-full right-0 mt-2" : "bottom-full left-0 mb-2")}>
+      <div className="flex items-center gap-3 px-2.5 pt-2 pb-3">
+        <Avatar who={who} />
+        <div className="min-w-0">
+          <p className="truncate font-semibold">{who?.name ?? "Signed in"}</p>
+          <p className="truncate text-xs text-muted-foreground">{user}</p>
+          <span className={cn("mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium", admin ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>
+            {admin && <ShieldCheck className="size-3" aria-hidden />}{admin ? "Administrator" : "Member"}
+          </span>
+        </div>
+      </div>
+      <div className="border-t pt-1.5">
+        <Link role="menuitem" href="/profile" className={item} onClick={() => setOpen(false)}><UserRound className="size-4 text-muted-foreground" />My profile</Link>
+        <Link role="menuitem" href="/profile?tab=password" className={item} onClick={() => setOpen(false)}><KeyRound className="size-4 text-muted-foreground" />Change password</Link>
+        <Link role="menuitem" href="/profile?tab=clouds" className={item} onClick={() => setOpen(false)}><CloudCog className="size-4 text-muted-foreground" />Cloud connections</Link>
+        <Link role="menuitem" href="/profile?tab=activity" className={item} onClick={() => setOpen(false)}><History className="size-4 text-muted-foreground" />My activity</Link>
+        <button role="menuitem" type="button" className={item} onClick={() => { setOpen(false); window.dispatchEvent(new Event("rca-start-tour")); }}>
+          <Compass className="size-4 text-muted-foreground" />Take the tour
+        </button>
+        <button role="menuitem" type="button" className={item} onClick={() => { setOpen(false); window.dispatchEvent(new Event("rca-open-help")); }}>
+          <CircleHelp className="size-4 text-muted-foreground" />Help
+        </button>
+      </div>
+      <form action="/auth/logout" method="post" className="mt-1.5 border-t pt-1.5">
+        <button role="menuitem" type="submit" className={cn(item, "text-brick")}><LogOut className="size-4" />Sign out</button>
+      </form>
+    </div>
+  );
   if (compact)
     return (
-      <form action="/auth/logout" method="post">
-        <button type="submit" aria-label={user ? `Sign out ${user}` : "Sign out"} title="Sign out"
-          className="grid size-9 place-items-center rounded-full border border-white/15 text-slate-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-sky-400">
-          <LogOut className="size-4" />
+      <div ref={box} className="relative">
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="menu" aria-label={`Account menu for ${who?.name ?? user ?? "you"}`}
+          className="rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400">
+          <Avatar who={who} size="sm" />
         </button>
-      </form>
+        {open && menu}
+      </div>
     );
   return (
-    <form action="/auth/logout" method="post" className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2">
-      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-sky-500/20 text-[12px] font-semibold text-sky-300 uppercase" aria-hidden>
-        {(user ?? "?").slice(0, 1)}
-      </span>
-      <span className="min-w-0 flex-1 truncate text-[13px] text-slate-200" title={user ?? undefined}>{user ?? "Signed in"}</span>
-      <button type="submit" title="Sign out" aria-label="Sign out"
-        className="grid size-8 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400">
-        <LogOut className="size-4" />
+    <div ref={box} className="relative">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="menu" aria-label={`Account menu for ${who?.name ?? user ?? "you"}`}
+        className={cn("flex w-full items-center gap-2.5 rounded-lg border border-white/10 px-3 py-2 text-left hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-sky-400", open && "bg-white/[0.06]")}>
+        <Avatar who={who} />
+        <span className="min-w-0 flex-1" title={user ?? undefined}>
+          <span className="block truncate text-[13px] font-semibold text-white">{who?.name ?? "Signed in"}</span>
+          <span className="block truncate text-[12px] text-slate-400">{user}</span>
+        </span>
+        <ChevronsUpDown className="size-4 shrink-0 text-slate-400" aria-hidden />
       </button>
-    </form>
+      {open && menu}
+    </div>
   );
 }
 
 const USERS_NAV = { href: "/users", label: "Users", icon: Users, hint: "Approve new accounts" };
+const APPROVALS_NAV = { href: "/approvals", label: "Approvals", icon: ShieldCheck, hint: "Project deletion requests" };
+
+function usePendingDeletes(admin: boolean) {
+  const [n, setN] = React.useState(0);
+  React.useEffect(() => {
+    if (!admin) return;
+    const load = () => fetch("/api/projects/delete-requests", { cache: "no-store" }).then((r) => r.ok ? r.json() : null)
+      .then((d: { requests?: { status: string }[] } | null) => setN(d?.requests?.filter((x) => x.status === "pending" || x.status === "failed").length ?? 0)).catch(() => {});
+    load();
+    window.addEventListener("rca-approvals-changed", load);
+    return () => window.removeEventListener("rca-approvals-changed", load);
+  }, [admin]);
+  return n;
+}
 
 function usePending(admin: boolean) {
   const [n, setN] = React.useState(0);
   React.useEffect(() => {
     if (!admin) return;
     const load = () => fetch("/auth/admin/accounts", { cache: "no-store" }).then((r) => r.ok ? r.json() : null)
-      .then((d: { accounts?: { status: string }[] } | null) => setN(d?.accounts?.filter((a) => a.status === "pending").length ?? 0)).catch(() => {});
+      .then((d: { accounts?: { status: string; reset_requested_at?: number }[] } | null) => setN(d?.accounts?.filter((a) => a.status === "pending" || a.reset_requested_at).length ?? 0)).catch(() => {});
     load();
     window.addEventListener("rca-accounts-changed", load);
     return () => window.removeEventListener("rca-accounts-changed", load);
@@ -106,11 +178,13 @@ function usePending(admin: boolean) {
   return n;
 }
 
-export function SiteHeader({ user, admin = false }: { user: string | null; admin?: boolean }) {
+export function SiteHeader({ user, admin = false, profile = null }: { user: string | null; admin?: boolean; profile?: Who }) {
   const active = useActive();
   const mode = useCloudMode();
-  const pending = usePending(admin);
-  const NAV_ITEMS = admin ? [...NAV, USERS_NAV] : NAV;
+  const pendingUsers = usePending(admin);
+  const pendingDeletes = usePendingDeletes(admin);
+  const badge = (href: string) => (href === "/users" ? pendingUsers : href === "/approvals" ? pendingDeletes : 0);
+  const NAV_ITEMS = admin ? [...NAV, USERS_NAV, APPROVALS_NAV] : NAV;
   return (
     <>
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col bg-ink text-slate-200 lg:flex">
@@ -128,8 +202,8 @@ export function SiteHeader({ user, admin = false }: { user: string | null; admin
                 <span className="flex flex-1 flex-col">
                   <span className="flex items-center justify-between text-[15px] font-medium">
                     {n.label}
-                    {n.href === "/users" && pending > 0 && (
-                      <span className="rounded-full bg-amber-400 px-1.5 text-[11px] font-semibold text-ink" aria-label={`${pending} waiting for approval`}>{pending}</span>
+                    {badge(n.href) > 0 && (
+                      <span className="rounded-full bg-amber-400 px-1.5 text-[11px] font-semibold text-ink" aria-label={`${badge(n.href)} waiting for approval`}>{badge(n.href)}</span>
                     )}
                   </span>
                   <span className="text-[12px] text-slate-400">{n.hint}</span>
@@ -140,7 +214,7 @@ export function SiteHeader({ user, admin = false }: { user: string | null; admin
         </nav>
         <div className="space-y-3 p-4">
           <StatusList mode={mode} />
-          <SignOut user={user} />
+          <SignOut user={user} who={profile} admin={admin} />
         </div>
       </aside>
 
@@ -155,7 +229,7 @@ export function SiteHeader({ user, admin = false }: { user: string | null; admin
           </Link>
           <span className="flex items-center gap-2">
             <StatusList compact mode={mode} />
-            <SignOut user={user} compact />
+            <SignOut user={user} who={profile} admin={admin} compact />
           </span>
         </div>
         <nav aria-label="Main" className="flex overflow-x-auto px-2">

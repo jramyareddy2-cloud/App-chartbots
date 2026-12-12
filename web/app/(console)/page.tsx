@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { AlertTriangle, Boxes, Gauge, Wallet } from "lucide-react";
+import { Activity, AlertTriangle, Boxes, Gauge, Wallet } from "lucide-react";
+import { PageBanner } from "@/components/page-banner";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ResourceDialog } from "@/components/resource-dialog";
@@ -63,19 +64,14 @@ export default function EstatePage() {
 
   return (
     <div className="space-y-10">
-      <section className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1.5">
-          <p className="text-sm font-medium text-primary">Cloud Pulse · Lumen Retail (sample estate)</p>
-          <h1 className="max-w-3xl text-2xl font-semibold tracking-tight text-balance sm:text-3xl">{headline}</h1>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {incidents.length > 0 && (
-            <Button render={<Link href="/troubleshoot" />} nativeButton={false}>Work the incidents</Button>
-          )}
-          <Button variant="outline" render={<Link href="/provision?mode=resource" />} nativeButton={false}>Maintenance request</Button>
-          <Button variant="outline" render={<Link href="/provision?mode=project" />} nativeButton={false}>New project</Button>
-        </div>
-      </section>
+      <PageBanner eyebrow="Cloud Pulse · Lumen Retail (sample estate)" title={headline} icon={Activity}
+        text="Health, cost and service levels for every resource on Google Cloud and Azure, on one screen.">
+        {incidents.length > 0 && (
+          <Button render={<Link href="/troubleshoot" />} nativeButton={false}>Work the incidents</Button>
+        )}
+        <Button variant="outline" className="border-white/20 bg-white/5 text-white hover:bg-white/10 hover:text-white" render={<Link href="/provision?mode=resource" />} nativeButton={false}>Maintenance request</Button>
+        <Button variant="outline" className="border-white/20 bg-white/5 text-white hover:bg-white/10 hover:text-white" render={<Link href="/provision?mode=project" />} nativeButton={false}>New project</Button>
+      </PageBanner>
 
       <dl className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 xl:grid-cols-4">
         {[

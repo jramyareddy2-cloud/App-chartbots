@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Check, KeyRound, Loader2, Trash2, UserX, Users } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
 import { toast } from "sonner";
 import { PageBanner } from "@/components/page-banner";
 import { Button } from "@/components/ui/button";
@@ -9,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 type Status = "pending" | "approved" | "disabled";
-interface Account { email: string; name: string; status: Status; created: number; approved_by?: string; approved_at?: number; }
+interface Account { email: string; name: string; status: Status; created: number; approved_by?: string; approved_at?: number; reset_requested_at?: number; }
 
 const BADGE: Record<Status, string> = {
   pending: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
@@ -50,11 +51,12 @@ export function UsersAdmin() {
   return (
     <div className="space-y-6">
       <PageBanner eyebrow="Users" title="Who can sign in" icon={Users}
-        text="People who use Create an account on the login page wait here until you approve them. Only approved accounts can sign in."
+        text="People who use Create an account on the login page wait here until you approve them. Only approved accounts can sign in. Forgotten passwords show up here too: use Set password, then send the person their new password."
         stats={[
           { label: "Waiting", value: count("pending"), tone: count("pending") ? "warn" : undefined },
           { label: "Approved", value: count("approved"), tone: "ok" },
           { label: "Disabled", value: count("disabled") },
+          { label: "Reset requests", value: list.filter((a) => a.reset_requested_at).length, tone: list.some((a) => a.reset_requested_at) ? "warn" : undefined },
         ]} />
 
       {data && !data.ready && (
@@ -71,7 +73,7 @@ export function UsersAdmin() {
         {!data ? (
           <p className="flex items-center gap-2 p-5 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading…</p>
         ) : list.length === 0 ? (
-          <p className="p-5 text-sm text-muted-foreground">No one has requested an account yet. The site&apos;s own administrator accounts aren&apos;t listed here.</p>
+          <EmptyState icon={Users} title="No account requests yet" hint={<>People who use Create an account on the login page appear here for approval. The site&apos;s own administrator accounts aren&apos;t listed.</>} />
         ) : (
           <ul className="divide-y">
             {list.map((a) => (
@@ -82,6 +84,11 @@ export function UsersAdmin() {
                     <p className="truncate font-medium">{a.name}</p>
                     <p className="truncate text-sm text-muted-foreground">{a.email}</p>
                   </div>
+                  {a.reset_requested_at && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-300">
+                      <KeyRound className="size-3" />Password reset requested
+                    </span>
+                  )}
                   <span className={cn("rounded-full border px-2.5 py-0.5 text-xs font-medium", BADGE[a.status])}>{LABEL[a.status]}</span>
                   <span className="hidden text-xs text-muted-foreground sm:block">Requested {new Date(a.created).toLocaleDateString()}</span>
                 </div>

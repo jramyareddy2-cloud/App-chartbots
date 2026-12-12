@@ -48,5 +48,7 @@ export async function POST(req: NextRequest) {
     httpOnly: true, sameSite: "lax", path: "/", maxAge: SESSION_HOURS * 3600,
     secure: process.env.NODE_ENV === "production" && !req.nextUrl.hostname.match(/^(localhost|127\.0\.0\.1)$/),
   });
+  // Start the inactivity clock fresh, so an old timestamp can't sign the new session straight out.
+  res.cookies.set("rca_seen", String(Date.now()), { httpOnly: true, sameSite: "lax", path: "/", maxAge: SESSION_HOURS * 3600 });
   return res;
 }

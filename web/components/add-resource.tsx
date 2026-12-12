@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Check, CircleHelp, CircleX, ClipboardCheck, FileCode2, Loader2, MessageSquareText, OctagonX, Sparkles } from "lucide-react";
+import { Check, ChevronsUpDown, CircleHelp, CircleX, ClipboardCheck, FileCode2, Loader2, MessageSquareText, OctagonX, Search, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -18,6 +18,7 @@ import { useApp } from "@/components/app-provider";
 import { api } from "@/lib/api";
 import { CLOUD_LABEL, money } from "@/lib/estate";
 import { cn } from "@/lib/utils";
+import { DeleteRequestCard } from "@/components/delete-request";
 import type { Cloud, Spec, Target, TargetInfo, TargetPlan, UserAction } from "@/lib/types";
 
 const PRESETS: Record<"demo" | Cloud, string[]> = {
@@ -55,8 +56,6 @@ function TargetPicker({ target, onChange, disabled }: { target: Target | null; o
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [loading, setLoading] = React.useState(false);
   const [pass, setPass] = React.useState("");
-  const [manualCloud, setManualCloud] = React.useState<Cloud>("gcp");
-  const [manualId, setManualId] = React.useState("");
 
   const load = React.useCallback(async (token: string) => {
     setLoading(true);
@@ -74,58 +73,96 @@ function TargetPicker({ target, onChange, disabled }: { target: Target | null; o
   React.useEffect(() => { load(operatorToken); }, [load, operatorToken]);
 
   const anyLive = canList.gcp || canList.azure;
-  const known = target && list.some((t) => tkey(t) === tkey(target));
-  const option = (key: string, on: boolean, title: React.ReactNode, sub: React.ReactNode, pick: () => void) => (
-    <button key={key} type="button" role="radio" aria-checked={on} disabled={disabled} onClick={pick}
-      className={cn("w-full border bg-card px-3 py-2 text-left text-sm hover:border-primary disabled:opacity-60", on && "border-primary ring-1 ring-primary")}>
-      <span className="block font-semibold">{title}</span>
-      <span className="block text-muted-foreground">{sub}</span>
-    </button>
-  );
+  type Opt = { key: string; target: Target | null; title: string; sub: string };
+  const opts: Opt[] = [
+    { key: "demo", target: null, title: "Sample estate (Lumen Retail)", sub: "Demo data · simulated pipeline" },
+    ...list.map((t) => ({ key: tkey(t), target: { cloud: t.cloud, id: t.id }, title: t.label,
+      sub: `${CLOUD_LABEL[t.cloud]}${t.managed ? " · made by R-Cloud-AI" : ""} · ${t.detail}` })),
+  ];
+  if (target && !opts.some((o) => o.key === tkey(target))) opts.push({ key: tkey(target), target, title: target.id, sub: `${CLOUD_LABEL[target.cloud]} · entered by hand` });
+
+  const [open, setOpen] = React.useState(false);
+  const [q, setQ] = React.useState("");
+  const [hi, setHi] = React.useState(0);
+  const box = React.useRef<HTMLDivElement>(null);
+  const qn = q.trim().toLowerCase();
+  const shown = opts.filter((o) => !qn || `${o.title} ${o.sub} ${o.target?.id ?? ""}`.toLowerCase().includes(qn));
+  // Typing an ID that isn't listed offers it as a project (Google Cloud) or resource group (Azure).
+  const typed = q.trim();
+  // Only when nothing listed matches, or the text is long enough to be a real ID (6+ characters).
+  const custom: Opt[] = typed && /^[A-Za-z0-9._()-]{3,90}$/.test(typed) && !opts.some((o) => o.target?.id === typed)
+      && (!shown.some((o) => o.target) || typed.length >= 6)
+    ? (["gcp", "azure"] as Cloud[]).map((c) => ({ key: `use:${c}`, target: { cloud: c, id: typed }, title: `Use "${typed}"`, sub: c === "gcp" ? "as a Google Cloud project ID" : "as an Azure resource group" }))
+    : [];
+  const items = [...shown, ...custom];
+  const current = opts.find((o) => o.key === tkey(target)) ?? opts[0];
+
+  React.useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, [open]);
+  React.useEffect(() => setHi(0), [q, open]);
+
+  function pick(o: Opt) { onChange(o.target); setOpen(false); setQ(""); }
+  function onKey(e: React.KeyboardEvent) {
+    if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => Math.min(h + 1, items.length - 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
+    else if (e.key === "Enter") { e.preventDefault(); if (items[hi]) pick(items[hi]); }
+    else if (e.key === "Escape") { setOpen(false); }
+  }
 
   return (
-    <section aria-labelledby="target-h" className="space-y-3 border bg-background/60 p-4">
-      <h2 id="target-h" className="text-sm font-semibold">Target project</h2>
-      <div role="radiogroup" aria-labelledby="target-h" className="space-y-2">
-        {option("demo", !target, "Sample estate (Lumen Retail)", "Demo data. Provision runs the simulated pipeline.", () => onChange(null))}
-        {list.map((t) => option(tkey(t), tkey(t) === tkey(target), <>{t.label} <span className="font-normal text-muted-foreground">· {CLOUD_LABEL[t.cloud]}{t.managed ? " · made by R-Cloud-AI" : ""}</span></>,
-          `${t.detail}. Plan only: writes Terraform, creates nothing.`, () => onChange({ cloud: t.cloud, id: t.id })))}
-        {target && !known && option(tkey(target), true, <>{target.id} <span className="font-normal text-muted-foreground">· {CLOUD_LABEL[target.cloud]}</span></>,
-          "Entered by hand. Plan only: writes Terraform, creates nothing.", () => {})}
-      </div>
-
-      {anyLive && !authorized && (
-        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); load(pass); }}>
-          <div className="min-w-48 flex-1 space-y-1">
-            <label htmlFor="tpass" className="text-xs font-semibold">Operator passcode, to list your real projects</label>
-            <Input id="tpass" type="password" autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} disabled={disabled} />
+    <section aria-label="Target project" className="min-w-0 space-y-1.5">
+      <label htmlFor="target-q" className="text-sm font-semibold">Target project</label>
+      <div ref={box} className="relative">
+        {!open ? (
+          <button type="button" id="target-btn" aria-haspopup="listbox" aria-expanded={false} disabled={disabled}
+            onClick={() => { setQ(""); setOpen(true); setTimeout(() => document.getElementById("target-q")?.focus(), 0); }}
+            className="flex h-10 w-full items-center gap-2 rounded-lg border bg-card px-3 text-left text-sm hover:border-primary disabled:opacity-60">
+            <span className="min-w-0 flex-1 truncate"><span className="font-medium">{current.title}</span> <span className="text-muted-foreground">· {current.sub}</span></span>
+            <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          </button>
+        ) : (
+          <div className="flex h-10 items-center gap-2 rounded-lg border border-primary bg-card px-3 ring-1 ring-primary">
+            <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <input id="target-q" role="combobox" aria-expanded aria-controls="target-list" aria-autocomplete="list"
+              aria-activedescendant={items[hi] ? `topt-${hi}` : undefined} autoComplete="off"
+              value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
+              placeholder="Search projects, or type a project ID" className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none" />
           </div>
-          <Button type="submit" variant="outline" disabled={disabled || !pass || loading}>{loading && <Loader2 className="animate-spin" />} List projects</Button>
+        )}
+        {open && (
+          <ul id="target-list" role="listbox" aria-label="Projects"
+            className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-lg border bg-popover p-1 text-sm shadow-lg">
+            {items.map((o, i) => (
+              <li key={o.key} id={`topt-${i}`} role="option" aria-selected={o.key === tkey(target)}
+                onMouseDown={(e) => { e.preventDefault(); pick(o); }} onMouseEnter={() => setHi(i)}
+                className={cn("flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5", i === hi && "bg-accent")}>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{o.title}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{o.sub}</span>
+                </span>
+                {o.key === tkey(target) && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
+              </li>
+            ))}
+            {!items.length && <li className="px-2.5 py-2 text-muted-foreground">No match. Type a full project ID to use it.</li>}
+          </ul>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {target ? "Plan only: writes Terraform for this project and creates nothing." : "Demo data: Provision runs the simulated pipeline."}
+        {!anyLive && " Listing your real projects needs a cloud sign-in or server credentials; you can still type an ID in the search."}
+      </p>
+      {anyLive && !authorized && (
+        <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); load(pass); }}>
+          <Input id="tpass" type="password" aria-label="Operator passcode, to list your real projects" placeholder="Operator passcode to list projects"
+            className="h-8 flex-1 text-xs" autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} disabled={disabled} />
+          <Button type="submit" size="sm" variant="outline" disabled={disabled || !pass || loading}>{loading && <Loader2 className="animate-spin" />}List</Button>
         </form>
-      )}
-      {!anyLive && (
-        <p className="text-xs text-muted-foreground">
-          Listing your real projects needs Google Cloud or Azure credentials on the server (see the README). You can still type a project below; readiness then shows what to check.
-        </p>
       )}
       {Object.entries(errors).map(([c, m]) => <p key={c} className="text-xs text-brick">{CLOUD_LABEL[c as Cloud]}: {m}</p>)}
-
-      <details className="text-sm">
-        <summary className="cursor-pointer text-muted-foreground">Type a project ID or resource group</summary>
-        <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (manualId.trim()) onChange({ cloud: manualCloud, id: manualId.trim() }); }}>
-          <div className="flex gap-1">
-            {(["gcp", "azure"] as Cloud[]).map((c) => (
-              <button key={c} type="button" aria-pressed={manualCloud === c} onClick={() => setManualCloud(c)} disabled={disabled}
-                className={cn("rounded-md border px-2.5 py-1.5 text-xs", manualCloud === c ? "border-primary bg-primary text-primary-foreground" : "bg-card")}>
-                {CLOUD_LABEL[c]}
-              </button>
-            ))}
-          </div>
-          <Input aria-label="Project ID or resource group" className="min-w-40 flex-1" value={manualId} onChange={(e) => setManualId(e.target.value)}
-            placeholder={manualCloud === "gcp" ? "my-project-id" : "rg-my-group"} disabled={disabled} />
-          <Button type="submit" variant="outline" size="sm" disabled={disabled || !manualId.trim()}>Use</Button>
-        </form>
-      </details>
     </section>
   );
 }
@@ -295,10 +332,10 @@ export function AddResource() {
     } else if (a.name === "ask") send(String(a.context.question ?? ""));
   }
 
-  const who = health?.claude ? `Claude (${health.model}, through Google ADK)` : "A local rule-based planner (Claude isn't configured)";
+  const who = health?.claude ? "Claude" : "A local rule-based planner (Claude isn't configured)";
   return (
     <div className="space-y-8">
-      <p className="max-w-3xl text-muted-foreground">
+      <p className="max-w-3xl text-[15px] text-muted-foreground">
         Describe a resource in plain English. {who} answers in A2UI with an editable plan.{" "}
         {target
           ? <>For your real {target.cloud === "gcp" ? "project" : "resource group"} <b className="text-foreground">{target.id}</b>, the plan ends with readiness checks and Terraform, then stops: nothing is created.</>
@@ -306,8 +343,9 @@ export function AddResource() {
       </p>
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <section aria-label="Conversation" className="space-y-4">
+        <section aria-label="Conversation" className="min-w-0 space-y-4">
           <TargetPicker target={target} onChange={chooseTarget} disabled={busy} />
+          {target && <DeleteRequestCard key={tkey(target)} cloud={target.cloud} projectId={target.id} />}
           <form onSubmit={(e) => { e.preventDefault(); send(text); }} className="space-y-2">
             <label htmlFor="ask" className="text-sm font-semibold">What should we build{target ? ` in ${target.id}` : ""}?</label>
             <Textarea id="ask" value={text} onChange={(e) => setText(e.target.value)} rows={3}

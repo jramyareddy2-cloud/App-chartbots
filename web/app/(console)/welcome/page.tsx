@@ -4,7 +4,10 @@ import {
   Activity, ArrowRight, Bot, CheckCircle2, ClipboardList, FileCode2, KeyRound, LayoutDashboard,
   ListChecks, LockKeyhole, MessageSquareText, OctagonX, Rocket, ShieldCheck, Sparkles, Stethoscope, Wallet,
 } from "lucide-react";
+import { cookies } from "next/headers";
 import { CloudArt } from "@/components/cloud-art";
+import { profileFor } from "@/lib/profile";
+import { SESSION_COOKIE, verifySession } from "@/lib/session";
 
 export const metadata: Metadata = {
   title: "R-Cloud-AI · One AI. Multiple clouds. Smarter operations.",
@@ -41,7 +44,7 @@ const SAFETY = [
   { icon: OctagonX, text: "Every workflow ends at STOP; Terraform is written, never applied" },
   { icon: FileCode2, text: "Every step shows the exact gcloud, az or Terraform it would run" },
   { icon: LockKeyhole, text: "Signed-in access only; the API answers this website alone" },
-  { icon: KeyRound, text: "Live cloud calls need server credentials plus an operator passcode" },
+  { icon: KeyRound, text: "Live runs use your own Google or Microsoft sign-in" },
   { icon: ListChecks, text: "Every action is logged in Activity" },
 ];
 
@@ -78,7 +81,8 @@ function PreviewCard() {
   );
 }
 
-export default function WelcomePage() {
+export default async function WelcomePage() {
+  const me = await profileFor((await verifySession((await cookies()).get(SESSION_COOKIE)?.value))?.email);
   // The first page after sign-in; it sits in the console under "Introduction".
   const cta = { href: "/", label: "Open Cloud Pulse" };
 
@@ -89,6 +93,11 @@ export default function WelcomePage() {
         <div className="pointer-events-none absolute -bottom-56 -left-40 size-[520px] rounded-full bg-[radial-gradient(circle,rgba(6,182,212,0.2),transparent_65%)]" aria-hidden />
         <div className="relative grid items-center gap-10 px-6 py-10 sm:px-10 sm:py-12 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] xl:py-14">
           <div className="space-y-7">
+            {me && (
+              <p className="rca-fade-up text-3xl font-semibold tracking-tight text-white sm:text-4xl">
+                Welcome <span className="bg-gradient-to-r from-sky-300 to-cyan-300 bg-clip-text text-transparent">{me.first}</span>!!
+              </p>
+            )}
             <p className="inline-flex items-center gap-2 rounded-full border border-sky-400/30 bg-sky-400/10 px-3 py-1 text-[13px] text-sky-300">
               <Bot className="size-4" aria-hidden /> Intelligence meets infrastructure
             </p>
@@ -106,7 +115,6 @@ export default function WelcomePage() {
                 See what it does
               </a>
             </div>
-            <p className="text-[13px] text-slate-400">A vision by Ramya</p>
           </div>
           <div className="relative mx-auto w-full max-w-[520px]">
             <CloudArt animated className="mx-auto h-auto w-full max-w-[400px]" />

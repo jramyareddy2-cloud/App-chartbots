@@ -13,10 +13,10 @@ async function admin(req: NextRequest) {
 /* GET: every self-service account (never the password hashes). Administrators only. */
 export async function GET(req: NextRequest) {
   if (!(await admin(req))) return NextResponse.json({ detail: "Administrators only." }, { status: 403 });
-  const list = accountsReady() ? await listAccounts() : [];
+  const list = (accountsReady() ? await listAccounts() : []).filter((a) => !a.builtin);
   return NextResponse.json({
     ready: accountsReady(), backend: accountsBackend(),
-    accounts: list.map((a) => ({ email: a.email, name: a.name, status: a.status, created: a.created, approved_by: a.approved_by, approved_at: a.approved_at })),
+    accounts: list.map((a) => ({ email: a.email, name: a.name, status: a.status, created: a.created, approved_by: a.approved_by, approved_at: a.approved_at, reset_requested_at: a.reset_requested_at })),
   }, { headers: { "cache-control": "no-store" } });
 }
 
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
       break;
     case "reset":
       if (typeof b.password !== "string" || b.password.length < 10) return NextResponse.json({ detail: "Use a password of at least 10 characters." }, { status: 422 });
-      await saveAccount({ ...a, pw: await hashPassword(b.password) });
+      await saveAccount({ ...a, pw: await hashPassword(b.password), reset_requested_at: undefined, pw_changed_at: Date.now() });
       break;
     default:
       return NextResponse.json({ detail: "Unknown action." }, { status: 400 });

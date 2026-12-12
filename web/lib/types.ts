@@ -136,6 +136,40 @@ export interface ProjectNode {
   ts: number;
 }
 
+/** A request to delete a real project or resource group; an administrator approves it. */
+export interface DeleteRequest {
+  id: string;
+  cloud: Cloud;
+  project_id: string;
+  reason: string;
+  requested_by: string;
+  requested_at: number;
+  status: "pending" | "deleted" | "rejected" | "failed";
+  decided_by?: string;
+  decided_at?: number;
+  message?: string;
+}
+
+/** One project made with New project, for the Activity page. */
+export interface ProjectLogEntry {
+  ts: number;
+  cloud: Cloud;
+  project_id: string;
+  name: string;
+  org: string;
+  org_id?: string;
+  env: string;
+  app: string;
+  region: string;
+  mode: "live" | "dry";
+  parent?: string | null;
+  number?: string | null;
+  identity?: string;
+  user: string;
+  deleted_at?: number;
+  deleted_by?: string;
+}
+
 export type StepStatus = "wait" | "run" | "pending" | "done" | "warn" | "failed" | "skipped";
 
 export interface StepResult {

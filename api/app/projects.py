@@ -128,6 +128,18 @@ AZ_RG = re.compile(r"^[A-Za-z0-9._()-]{1,89}[A-Za-z0-9_()-]$")
 AZ_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$")
 LABEL = re.compile(r"^[a-z0-9_-]{0,63}$")
 FOLDER = re.compile(r"^[a-z0-9][a-z0-9-]{1,29}$")
+# The project name people type. GCP project IDs add "-" and 4 characters, so the name stops at 25.
+NAME = {"gcp": re.compile(r"^[a-z][a-z0-9-]{2,23}[a-z0-9]$"), "azure": re.compile(r"^[a-z][a-z0-9-]{2,58}[a-z0-9]$")}
+
+
+def owner_label(email: str | None) -> str:
+    """An email as a label value: rcloudai@ops.com becomes rcloudai."""
+    local = (email or "").split("@")[0].lower()
+    return re.sub(r"[^a-z0-9_-]+", "-", local).strip("-")[:63] or "r-cloud-ai-admin"
+
+
+def _suffix() -> str:
+    return "".join(random.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(4))
 ORG_ID = re.compile(r"^[0-9]{6,20}$")
 
 
@@ -142,14 +154,15 @@ def normalize(raw: dict) -> dict:
     s = {
         "cloud": cloud,
         "project_id": str(raw.get("project_id", "")).strip(),
-        "display_name": str(raw.get("display_name", "")).strip()[:30],
+        "display_name": str(raw.get("display_name", "")).strip().lower(),
         "region": str(raw.get("region", "")).strip(),
         "apis": [str(a) for a in raw.get("apis") or []],
         "identity": str(raw.get("identity", "")).strip(),
         "network": bool(raw.get("network")),
         "cidr": str(raw.get("cidr") or "").strip(),
         "env": str(raw.get("env") or "").strip().lower(),
-        "owner": str(raw.get("owner") or "").strip().lower(),
+        # Always the site administrator, never the person running it (MERIDIAN_OWNER overrides).
+        "owner": owner_label(os.getenv("MERIDIAN_OWNER") or USER.get().get("owner")),
         "org": str(raw.get("org") or "").strip().lower(),
         "app": str(raw.get("app") or "").strip().lower(),
         "org_id": str(raw.get("org_id") or "").strip(),
@@ -160,7 +173,22 @@ def normalize(raw: dict) -> dict:
     for a in catalog.values():  # required ones are always on
         if a.get("required") and a["id"] not in s["apis"]:
             s["apis"].insert(0, a["id"])
-    if cloud == "gcp":
+    # People only name the project. The ID, the service account and the owner label are worked out here.
+    name = s["display_name"]
+    if not NAME[cloud].match(name):
+        errs.append("Project name: 4-25 lowercase letters, digits or hyphens, starting with a letter." if cloud == "gcp"
+                    else "Name: 4-60 lowercase letters, digits or hyphens, starting with a letter.")
+    elif cloud == "gcp":
+        # Keep an ID made earlier for this name (a rerun continues the same project); otherwise make one.
+        if not re.fullmatch(re.escape(name) + r"-[a-z0-9]{4}", s["project_id"]):
+            s["project_id"] = f"{name}-{_suffix()}"
+        s["identity"] = f"{name}-sa"[:30].rstrip("-")
+    else:
+        s["project_id"] = name
+        s["identity"] = f"id-{name}"[:64]
+    if errs:
+        pass
+    elif cloud == "gcp":
         if not GCP_ID.match(s["project_id"]):
             errs.append("Project ID: 6-30 lowercase letters, digits or hyphens, starting with a letter.")
         if not re.match(r"^[A-Za-z0-9 '\"!-]{4,30}$", s["display_name"] or "x"):
@@ -184,6 +212,8 @@ def normalize(raw: dict) -> dict:
         errs.append("Environment: choose dev, staging or prod.")
     if not FOLDER.match(s["app"]):
         errs.append("Application: 2-30 lowercase letters, digits or hyphens.")
+    if cloud != "gcp":
+        s["org_id"] = ""
     if s["org_id"] and not ORG_ID.match(s["org_id"]):
         errs.append("Organization ID: the number from your Google Cloud organization, for example 123456789012.")
     if not LABEL.match(s["owner"]) or not s["owner"]:
@@ -197,8 +227,6 @@ def normalize(raw: dict) -> dict:
             errs.append("Network range: a private IPv4 block between /16 and /24, for example 10.10.0.0/20.")
     if errs:
         raise SpecError(" ".join(errs))
-    if not s["display_name"]:
-        s["display_name"] = s["project_id"][:30]
     return s
 
 
@@ -396,6 +424,11 @@ async def run_step(s: dict, step: str, ctx: dict, live: bool) -> dict:
         from .store import store
         await store.add_project({"cloud": s["cloud"], "org": s["org"], "env": s["env"], "app": s["app"], "project_id": s["project_id"],
                                  "name": s["display_name"], "region": s["region"], "mode": ctx["mode"], "parent": ctx.get("parent")})
+        # Project creation history for the Activity page: who made which project, where.
+        await store.log_project({"cloud": s["cloud"], "project_id": s["project_id"], "name": s["display_name"],
+                                 "org": s["org"], "org_id": s["org_id"], "env": s["env"], "app": s["app"], "region": s["region"],
+                                 "mode": ctx["mode"], "parent": ctx.get("parent"), "number": ctx.get("project_number"),
+                                 "identity": s["identity"], "user": USER.get().get("email") or "unknown"})
     return out
 
 
@@ -607,7 +640,7 @@ async def _gcp_create(s, ctx):
     p = op.get("response", {})
     ctx.update(project_number=str(p.get("name", "/")).split("/")[-1], parent=p.get("parent"), created_at=int(time.time() * 1000), created=True)
     from .store import store
-    await store.event("ok", f'Created GCP project {pid} (live, no billing account)')
+    await store.event("ok", f'Created GCP project {pid} (live, no billing account) by {USER.get().get("email") or "unknown"}')
     return result("done", f"Project {pid} created with no billing account.", ctx,
                   [["Project ID", pid], ["Project number", ctx["project_number"]], ["Parent", p.get("parent") or "none"]],
                   rest="POST https://cloudresourcemanager.googleapis.com/v3/projects")
@@ -812,7 +845,7 @@ async def _az_create(s, ctx):
     g = await _azure("PUT", f"/subscriptions/{_sub()}/resourcegroups/{rg}", {"location": s["region"], "tags": labels(s)})
     ctx.update(subscription=_sub(), created_at=int(time.time() * 1000), created=True)
     from .store import store
-    await store.event("ok", f"Created Azure resource group {rg} in {s['region']} (live)")
+    await store.event("ok", f"Created Azure resource group {rg} in {s['region']} (live) by {USER.get().get('email') or 'unknown'}")
     return result("done", f"Resource group {rg} created in {s['region']}.", ctx,
                   [["Name", rg], ["Location", g.get("location")], ["State", g.get("properties", {}).get("provisioningState")]],
                   rest=f"PUT https://management.azure.com/subscriptions/…/resourcegroups/{rg}")

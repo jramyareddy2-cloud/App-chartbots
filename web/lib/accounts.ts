@@ -7,7 +7,11 @@ import { join } from "node:path";
    JSON file in web/.data is used for testing; on Vercel without Redis, sign-up is switched off. */
 
 export type Status = "pending" | "approved" | "disabled";
-export interface Account { email: string; name: string; pw: string; status: Status; created: number; approved_by?: string; approved_at?: number; }
+export interface Account { email: string; name: string; pw: string; status: Status; created: number; approved_by?: string; approved_at?: number;
+  /** A built-in administrator's own settings (name, changed password); not a sign-up. */
+  builtin?: boolean; pw_changed_at?: number;
+  /** Set when the person asks for a password reset on the login page; cleared when an administrator sets a new one. */
+  reset_requested_at?: number; }
 
 const URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;

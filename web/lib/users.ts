@@ -49,8 +49,10 @@ export type LoginResult = { email: string; status: "ok" } | { email: string; sta
 export async function checkLogin(email: string, password: string): Promise<LoginResult> {
   const e = email.trim().toLowerCase();
   const env = envUsers().get(e);
-  const acct = env ? null : await getAccount(e).catch(() => null);
-  const rec = env ?? (acct ? parse(acct.pw) : null) ?? DUMMY;
+  const acct = await getAccount(e).catch(() => null);
+  // A built-in administrator who changed their password on the profile page uses the new one.
+  const own = env && acct?.builtin && acct.pw ? parse(acct.pw) : null;
+  const rec = own ?? env ?? (acct && !acct.builtin ? parse(acct.pw) : null) ?? DUMMY;
   const got = await scryptAsync(password, rec.salt, rec.hash.length);
   const match = rec !== DUMMY && got.length === rec.hash.length && timingSafeEqual(got, rec.hash);
   if (!match) return null;

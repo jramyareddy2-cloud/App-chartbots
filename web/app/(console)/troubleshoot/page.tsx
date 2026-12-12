@@ -111,7 +111,7 @@ function Troubleshoot() {
           { label: "Open incidents", value: incidents.length, tone: incidents.length ? "warn" : "ok" },
           { label: "SEV1", value: sev1, tone: sev1 ? "bad" : "ok" },
           { label: "Runbooks", value: Object.keys(runbooks).length },
-          { label: "Resolved · avg time", value: fixes.length ? `${fixes.length} · ${mttr} min` : "0" },
+          { label: fixes.length ? "Resolved · avg time" : "Resolved", value: fixes.length ? `${fixes.length} · ${mttr} min` : "0", tone: fixes.length ? "ok" : undefined },
         ]} />
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)]">
