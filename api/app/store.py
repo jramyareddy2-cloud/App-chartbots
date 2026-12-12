@@ -81,8 +81,11 @@ class UpstashBackend:
 
 
 def _backend():
-    url, token = os.getenv("KV_REST_API_URL"), os.getenv("KV_REST_API_TOKEN")
-    return UpstashBackend(url, token) if url and token else MemoryBackend()
+    url, token = (os.getenv("KV_REST_API_URL") or "").strip(), (os.getenv("KV_REST_API_TOKEN") or "").strip()
+    # A missing or malformed address (e.g. a masked "[SENSITIVE]" placeholder) falls back to memory
+    # instead of failing every request.
+    ok = url.startswith(("https://", "http://")) and token and not token.startswith("[")
+    return UpstashBackend(url, token) if ok else MemoryBackend()
 
 
 class Store:
