@@ -85,7 +85,9 @@ const ICON: Record<StepStatus, React.ReactNode> = {
   skipped: <CircleSlash className="size-4 text-muted-foreground" />,
 };
 
-type Row = { id: string; label: string; status: StepStatus; res?: StepResult };
+type Row = { id: string; label: string; status: StepStatus; res?: StepResult; t0?: number; t1?: number; attempts?: number };
+
+const fmtDur = (ms: number) => { const t = Math.max(0, Math.round(ms / 1000)); return t < 60 ? `${t}s` : `${Math.floor(t / 60)}m ${String(t % 60).padStart(2, "0")}s`; };
 
 const STEP_ICON: Record<string, React.ComponentType<{ className?: string }>> = {
   folders: FolderTree, create: FolderPlus, read: Eye, apis: PlugZap, identity: KeyRound, network: Network,
@@ -136,6 +138,26 @@ export function NewProject() {
   const [report, setReport] = React.useState<ProjectReport | null>(null);
   const [surfaces, setSurfaces] = React.useState<Surfaces>({});
   const [ranSpec, setRanSpec] = React.useState<{ spec: ProjectSpec; mode: "dry" | "live" } | null>(null);
+  // Interactive run controls: step-by-step pauses, stop, retry from a failed step, and a live clock.
+  const [stepMode, setStepMode] = React.useState(false);
+  const stepModeRef = React.useRef(false);
+  React.useEffect(() => { stepModeRef.current = stepMode; }, [stepMode]);
+  const [pausedAt, setPausedAt] = React.useState<string | null>(null);
+  const pauseResolve = React.useRef<((go: boolean) => void) | null>(null);
+  const cancelRef = React.useRef(false);
+  const [cancelling, setCancelling] = React.useState(false);
+  const [failedIdx, setFailedIdx] = React.useState<number | null>(null);
+  const runRef = React.useRef<{ spec: ProjectSpec; mode: "dry" | "live"; ctx: Record<string, unknown> } | null>(null);
+  const [runCtx, setRunCtx] = React.useState<Record<string, unknown>>({});
+  const [runT, setRunT] = React.useState<{ t0: number; t1?: number } | null>(null);
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(t);
+  }, [running]);
+  function resume(go: boolean) { const r = pauseResolve.current; pauseResolve.current = null; setPausedAt(null); r?.(go); }
+  function stopRun() { cancelRef.current = true; setCancelling(true); if (pauseResolve.current) resume(false); }
 
   React.useEffect(() => {
     api.projectOptions().then((o) => { setOpts(o); setSpec((s) => ({ ...s, apis: blank(s.cloud, o).apis })); }).catch(() => toast.error("The API is not reachable"));
@@ -271,58 +293,93 @@ export function NewProject() {
       return toast.error(e instanceof Error ? e.message : "Check the form.");
     }
     setSpec(sp);
+    setTf(null); setCost(null); setReport(null); setSurfaces({});
+    await execute(sp, mode, 0, {});
+  }
+
+  async function execute(sp: ProjectSpec, runMode: "dry" | "live", from: number, ctx0: Record<string, unknown>) {
+    if (!opts) return;
     const steps = opts.steps[sp.cloud];
-    const list: Row[] = steps.map((s) => ({ id: s.id, label: s.label, status: "wait" }));
-    setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-    setRows(list); setRunning(true); setStopped(false); setTf(null); setCost(null); setReport(null); setSurfaces({});
     const update = (id: string, patch: Partial<Row>) => setRows((r) => r && r.map((x) => (x.id === id ? { ...x, ...patch } : x)));
-    let ctx: Record<string, unknown> = {};
-    let halted = false;
+    if (from === 0) {
+      setRows(steps.map((s) => ({ id: s.id, label: s.label, status: "wait" })));
+      setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    } else {
+      setRows((r) => r && r.map((x, i) => (i >= from ? { id: x.id, label: x.label, status: "wait" } : x)));
+    }
+    cancelRef.current = false; setCancelling(false); setFailedIdx(null); setPausedAt(null);
+    setRunning(true); setStopped(false); setRunT({ t0: Date.now() }); setNow(Date.now());
+    runRef.current = { spec: sp, mode: runMode, ctx: ctx0 };
+    let ctx: Record<string, unknown> = ctx0;
+    setRunCtx(ctx);
+    const skipRest = (note: string) => setRows((r) => r && r.map((x) => (x.status === "wait" ? { ...x, status: "skipped", res: { status: "skipped", summary: note, details: [], ctx } } : x)));
     try {
-      for (const s of steps) {
-        if (halted) break;
-        update(s.id, { status: "run" });
+      for (let i = from; i < steps.length; i++) {
+        const s = steps[i];
+        if (cancelRef.current) { skipRest("Not run: you stopped the run."); toast.message("Run stopped. Finished steps are kept."); break; }
+        const t0 = Date.now();
+        update(s.id, { status: "run", t0, attempts: 1 });
         window.dispatchEvent(new Event("rca-activity"));
         if (s.id === "report" || s.id === "remediation") {
           if (s.id === "report") {
             const rep = await api.projectReport(sp, ctx);
             setReport(rep);
             setSurfaces(apply({}, [...rep.report, ...rep.remediation]).surfaces);
-            update("report", { status: "done", res: { status: "done", summary: `${rep.passes} pass, ${rep.warns} to fix${rep.by === "claude" ? " · summarized by Claude" : ""}.`, details: [], ctx } });
+            update("report", { status: "done", t1: Date.now(), res: { status: "done", summary: `${rep.passes} pass, ${rep.warns} to fix${rep.by === "claude" ? " · summarized by Claude" : ""}.`, details: [], ctx } });
           } else {
-            update("remediation", { status: "done", res: { status: "done", summary: "Plan written. Nothing applied.", details: [], ctx } });
+            update("remediation", { status: "done", t1: Date.now(), res: { status: "done", summary: "Plan written. Nothing applied.", details: [], ctx } });
           }
-          continue;
+        } else {
+          let res: StepResult | null = null;
+          for (let attempt = 1; attempt <= 40; attempt++) {
+            res = await api.projectStep(sp, s.id, ctx, runMode, runMode === "live" ? token : undefined);
+            ctx = res.ctx; runRef.current.ctx = ctx; setRunCtx(ctx);
+            if (res.status !== "pending" || cancelRef.current) break;
+            update(s.id, { status: "pending", res, attempts: attempt + 1 });
+            window.dispatchEvent(new Event("rca-activity"));
+            await new Promise((r) => setTimeout(r, 2500));
+          }
+          if (!res) break;
+          update(s.id, { status: res.status, res, t1: Date.now() });
+          if (res.terraform) setTf(res.terraform);
+          if (res.cost) setCost(res.cost);
+          if (res.status === "failed" || res.status === "pending") {
+            setFailedIdx(i);
+            skipRest("Not run: an earlier step didn't finish.");
+            toast.error(res.status === "pending" ? `${s.label} is still waiting. Retry from this step in a minute.` : `${s.label} failed. Fix it, then retry from this step.`);
+            break;
+          }
         }
-        let res: StepResult | null = null;
-        for (let attempt = 0; attempt < 40; attempt++) {
-          res = await api.projectStep(sp, s.id, ctx, mode, mode === "live" ? token : undefined);
-          ctx = res.ctx;
-          if (res.status !== "pending") break;
-          update(s.id, { status: "pending", res });
-          window.dispatchEvent(new Event("rca-activity"));
-          await new Promise((r) => setTimeout(r, 2500));
-        }
-        if (!res) break;
-        update(s.id, { status: res.status, res });
-        if (res.terraform) setTf(res.terraform);
-        if (res.cost) setCost(res.cost);
-        if (res.status === "failed" || res.status === "pending") {
-          halted = true;
-          setRows((r) => r && r.map((x) => (x.status === "wait" ? { ...x, status: "skipped" } : x)));
-          toast.error(`${s.label} failed. Later steps were not run.`);
+        // Step-by-step mode: wait for Continue or Stop before the next step.
+        if (stepModeRef.current && i < steps.length - 1 && !cancelRef.current) {
+          setPausedAt(s.id);
+          const go = await new Promise<boolean>((r) => { pauseResolve.current = r; });
+          if (!go) cancelRef.current = true;
         }
       }
-      setRanSpec({ spec: sp, mode });
+      setRanSpec({ spec: sp, mode: runMode });
       setStopped(true);
       loadTree();
-      if (mode === "live") await refresh();
+      if (runMode === "live") await refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "The workflow failed");
-      setRows((r) => r && r.map((x) => (x.status === "run" ? { ...x, status: "failed" } : x)));
+      setRows((r) => {
+        if (!r) return r;
+        const idx = r.findIndex((x) => x.status === "run" || x.status === "pending");
+        if (idx >= 0) setFailedIdx(idx);
+        return r.map((x) => (x.status === "run" || x.status === "pending" ? { ...x, status: "failed", t1: Date.now() } : x));
+      });
+      setRanSpec({ spec: sp, mode: runMode });
     } finally {
-      setRunning(false);
+      setRunning(false); setCancelling(false); setPausedAt(null);
+      setRunT((t) => (t ? { ...t, t1: Date.now() } : t));
     }
+  }
+
+  function retryFrom(i: number) {
+    const r = runRef.current;
+    if (!r || running) return;
+    execute(r.spec, r.mode, i, r.ctx);
   }
 
   const container = spec.cloud === "gcp" ? "project" : "resource group";
@@ -559,6 +616,10 @@ export function NewProject() {
                 Your entitlements: {[...ent.orgs.map((o) => o.name), ...(ent.no_org ? ["No organization"] : []), ...(ent.azure ? ["Azure"] : [])].join(" · ") || "none yet (dry runs only)"}
               </p>
             )}
+            <label className="flex items-center gap-2 text-sm">
+              <Switch checked={stepMode} onCheckedChange={setStepMode} disabled={running} aria-label="Step by step" />
+              <span>Step by step <span className="text-muted-foreground">: pause after each step so you can check it</span></span>
+            </label>
             {needPasscode && (
               <Field label="Operator passcode" htmlFor="tok" hint="Live with the server's own credentials needs the passcode.">
                 <Input id="tok" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} disabled={running} />
@@ -606,14 +667,31 @@ export function NewProject() {
       {rows && (
         <section ref={resultsRef} aria-label="Run" className="grid scroll-mt-6 gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] [&>*]:min-w-0">
           <div className="space-y-4">
-            <h2 className="text-lg font-semibold">{ranSpec?.mode === "live" || mode === "live" ? "Live run" : "Dry run"}: {spec.project_id}</h2>
+            <RunHeader
+              title={`${(runRef.current?.mode ?? mode) === "live" ? "Live run" : "Dry run"}: ${spec.project_id}`}
+              rows={rows} running={running} paused={!!pausedAt} cancelling={cancelling}
+              elapsed={runT ? (runT.t1 ?? now) - runT.t0 : 0}
+              stepMode={stepMode} onStepMode={setStepMode} onStop={stopRun}
+            />
+            <RunDiagram spec={spec} rows={rows} ctx={runCtx} live={(runRef.current?.mode ?? mode) === "live"} />
             <ol className="divide-y border bg-card" aria-live="polite">
               {rows.map((r, i) => (
                 <li key={r.id} className="p-4">
                   <div className="flex gap-3">
                     <span className="mt-0.5 grid size-5 shrink-0 place-items-center" aria-hidden>{ICON[r.status]}</span>
                     <div className="min-w-0 flex-1 space-y-2">
-                      <p className={cn("font-semibold", r.status === "wait" && "text-muted-foreground")}>{i + 1}. {r.label}</p>
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                        <p className={cn("font-semibold", r.status === "wait" && "text-muted-foreground")}>{i + 1}. {r.label}</p>
+                        {r.t0 && (
+                          <span className="text-xs tabular-nums text-muted-foreground">
+                            {r.status === "pending" ? `waiting for ${spec.cloud === "gcp" ? "Google" : "Azure"} · attempt ${r.attempts ?? 1} · ` : ""}
+                            {fmtDur((r.t1 ?? now) - r.t0)}
+                          </span>
+                        )}
+                      </div>
+                      {(r.status === "run" || r.status === "pending") && (
+                        <div className="h-1 overflow-hidden rounded-full bg-muted" aria-hidden><div className="rca-indeterminate h-full w-1/3 rounded-full bg-primary" /></div>
+                      )}
                       {r.res?.summary && <p className={cn("text-sm", r.status === "failed" ? "text-brick" : "text-muted-foreground")}>{r.res.summary}</p>}
                       {!!r.res?.details?.length && (
                         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-sm">
@@ -621,6 +699,19 @@ export function NewProject() {
                             <React.Fragment key={k}><dt className="text-muted-foreground">{k}</dt><dd className="break-all">{v}</dd></React.Fragment>
                           ))}
                         </dl>
+                      )}
+                      {failedIdx === i && !running && (
+                        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-brick/30 bg-brick/5 px-3 py-2">
+                          <span className="text-sm">Finished steps are kept.</span>
+                          <Button type="button" size="sm" onClick={() => retryFrom(i)}>Retry from this step</Button>
+                        </div>
+                      )}
+                      {pausedAt === r.id && (
+                        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2" role="status">
+                          <span className="text-sm font-medium">Paused. Check the result, then continue.</span>
+                          <Button type="button" size="sm" onClick={() => resume(true)}>Continue to step {i + 2}</Button>
+                          <Button type="button" size="sm" variant="ghost" onClick={() => resume(false)}>Stop here</Button>
+                        </div>
                       )}
                       {r.res?.commands && (
                         <details className="text-sm">
@@ -699,6 +790,111 @@ export function NewProject() {
           )}
           </div>
         </section>
+      )}
+    </div>
+  );
+}
+
+/* Progress bar, clock, current step and the run controls shown above the step list. */
+function RunHeader({ title, rows, running, paused, cancelling, elapsed, stepMode, onStepMode, onStop }: {
+  title: string; rows: Row[]; running: boolean; paused: boolean; cancelling: boolean; elapsed: number;
+  stepMode: boolean; onStepMode: (v: boolean) => void; onStop: () => void;
+}) {
+  const finished = rows.filter((r) => ["done", "warn", "skipped", "failed"].includes(r.status)).length;
+  const failed = rows.some((r) => r.status === "failed");
+  const cur = rows.findIndex((r) => r.status === "run" || r.status === "pending");
+  const pct = Math.round((finished / Math.max(1, rows.length)) * 100);
+  const state = cancelling ? "Stopping after this step…" : paused ? "Paused" : running ? (cur >= 0 ? `Step ${cur + 1} of ${rows.length}: ${rows[cur].label}` : "Starting…")
+    : failed ? "Stopped at a failed step" : rows.some((r) => r.status === "skipped" && r.res?.summary?.startsWith("Not run: you stopped")) ? "Stopped by you" : "Finished";
+  return (
+    <div className="space-y-3 rounded-xl border bg-card p-4 shadow-sm">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="truncate text-lg font-semibold">{title}</h2>
+          <p className={cn("text-sm", failed && !running ? "text-brick" : "text-muted-foreground")} aria-live="polite">{state}</p>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="text-right">
+            <span className="block text-xl font-semibold tabular-nums">{fmtDur(elapsed)}</span>
+            <span className="block text-xs text-muted-foreground">elapsed</span>
+          </span>
+          {running && (
+            <Button type="button" size="sm" variant="outline" onClick={onStop} disabled={cancelling} className="border-brick/40 text-brick hover:bg-brick/10">
+              <OctagonX /> {cancelling ? "Stopping…" : "Stop"}
+            </Button>
+          )}
+        </div>
+      </div>
+      <div className="space-y-1">
+        <div className="flex h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Run progress">
+          <div className={cn("h-full rounded-full transition-all duration-500", failed ? "bg-brick" : "bg-gradient-to-r from-blue-600 to-cyan-500")} style={{ width: `${pct}%` }} />
+        </div>
+        <div className="flex justify-between text-xs text-muted-foreground tabular-nums"><span>{finished} of {rows.length} steps</span><span>{pct}%</span></div>
+      </div>
+      <label className="flex items-center gap-2 text-sm">
+        <Switch checked={stepMode} onCheckedChange={onStepMode} aria-label="Step by step" />
+        <span>Step by step <span className="text-muted-foreground">: pause after each step</span></span>
+      </label>
+    </div>
+  );
+}
+
+/* org → env → app → project, lighting up as the run finds or creates each level. */
+function RunDiagram({ spec, rows, ctx, live }: { spec: ProjectSpec; rows: Row[]; ctx: Record<string, unknown>; live: boolean }) {
+  const st = (id: string) => rows.find((r) => r.id === id)?.status ?? "wait";
+  const fs = st("folders"), cs = st("create");
+  const gcp = spec.cloud === "gcp";
+  const realFolders = gcp && !!spec.org_id;
+  const folders = (ctx.folders ?? {}) as { env?: string; app?: string };
+  const C = "https://console.cloud.google.com";
+  type N = { key: string; kind: string; name: string; state: "wait" | "active" | "done" | "label" | "failed"; href?: string; note?: string };
+  const lvl = (s: StepStatus): N["state"] => s === "done" || s === "warn" ? "done" : s === "run" || s === "pending" ? "active" : s === "failed" ? "failed" : "wait";
+  const folderState = (): N["state"] => realFolders ? lvl(fs) : fs === "wait" || fs === "run" || fs === "pending" ? lvl(fs) : fs === "failed" ? "failed" : "label";
+  const nodes: N[] = [
+    { key: "org", kind: gcp ? "Organization" : "Organization tag", name: spec.org_id ? spec.org || spec.org_id : gcp ? "No organization" : spec.org || "organization",
+      state: spec.org_id || !gcp ? folderState() : fs === "wait" ? "wait" : "done",
+      href: live && spec.org_id ? `${C}/cloud-resource-manager?organizationId=${spec.org_id}` : undefined,
+      note: gcp && !spec.org_id ? "top level" : undefined },
+    { key: "env", kind: realFolders ? "Env folder" : gcp ? "Env label" : "Env tag", name: spec.env || "env", state: folderState(),
+      href: live && realFolders && folders.env ? `${C}/cloud-resource-manager?folder=${folders.env}` : undefined },
+    { key: "app", kind: realFolders ? "App folder" : gcp ? "App label" : "App tag", name: spec.app || "app", state: folderState(),
+      href: live && realFolders && folders.app ? `${C}/cloud-resource-manager?folder=${folders.app}` : undefined },
+    { key: "project", kind: gcp ? "Project" : "Resource group", name: spec.project_id || spec.display_name, state: lvl(cs),
+      href: live && cs === "done" ? (gcp ? `${C}/home/dashboard?project=${encodeURIComponent(spec.project_id)}` : "https://portal.azure.com/#browse/resourceGroups") : undefined },
+  ];
+  const style: Record<N["state"], string> = {
+    wait: "border-dashed text-muted-foreground",
+    active: "border-primary ring-4 ring-primary/15 animate-pulse",
+    done: "border-emerald-500/50 bg-emerald-500/5",
+    label: "border-dashed border-slate-400/60 bg-muted/40",
+    failed: "border-brick/50 bg-brick/5",
+  };
+  const icon = (n: N) => n.state === "done" ? <Check className="size-3.5 text-success" aria-label="ready" />
+    : n.state === "active" ? <Loader2 className="size-3.5 animate-spin text-primary" aria-label="working" />
+    : n.state === "failed" ? <CircleX className="size-3.5 text-brick" aria-label="failed" />
+    : null;
+  return (
+    <div className="rounded-xl border bg-card p-4 shadow-sm" aria-label="Where the project goes">
+      <p className="mb-3 text-xs font-medium tracking-wide text-muted-foreground uppercase">Structure</p>
+      <ol className="space-y-1.5">
+        {nodes.map((n, i) => (
+          <li key={n.key} className="relative flex items-center" style={{ paddingLeft: i * 20 }}>
+            {i > 0 && <span className="absolute top-0 h-1/2 w-3 rounded-bl border-b border-l border-muted-foreground/40" style={{ left: i * 20 - 13 }} aria-hidden />}
+            <div className={cn("flex w-full min-w-0 items-center gap-3 rounded-lg border px-3 py-2 transition-colors duration-500", style[n.state])}>
+              <div className="min-w-0 flex-1">
+                <span className="block truncate text-[11px] text-muted-foreground">{n.kind}{n.note ? ` · ${n.note}` : ""}</span>
+                <p className="truncate text-sm font-medium" title={n.name}>{n.name}</p>
+              </div>
+              {n.href && <a href={n.href} target="_blank" rel="noreferrer" className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline">Open in {gcp ? "console" : "portal"} ↗</a>}
+              <span className="grid size-4 shrink-0 place-items-center">{icon(n)}</span>
+            </div>
+          </li>
+        ))}
+      </ol>
+      {gcp && !spec.org_id && (
+        <p className="mt-3 text-xs text-muted-foreground">
+          Google Cloud only allows folders inside an organization, so under &ldquo;No organization&rdquo; the env and app levels are saved as labels on the project and shown in the Project folders tree.
+        </p>
       )}
     </div>
   );

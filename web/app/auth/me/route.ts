@@ -19,6 +19,7 @@ export async function GET(req: NextRequest) {
     ...me, builtin: isEnvUser(s.email), created: a && !a.builtin ? a.created : null,
     approved_by: a?.approved_by ?? null, approved_at: a?.approved_at ?? null, pw_changed_at: a?.pw_changed_at ?? null,
     cloud_email: a?.cloud_email ?? null,
+    tour_done: !!a?.tour_done_at,
     can_save: accountsReady(),
   }, { headers: { "cache-control": "no-store" } });
 }
@@ -38,6 +39,11 @@ export async function POST(req: NextRequest) {
     if (name.length < 2 || name.length > 60) return NextResponse.json({ detail: "Use 2-60 characters for your name." }, { status: 422 });
     await saveAccount({ ...base, name, builtin: builtin || base.builtin });
     return NextResponse.json({ ok: true, profile: await profileFor(email) });
+  }
+
+  if (b.action === "tour_done") {
+    if (!cur?.tour_done_at) await saveAccount({ ...base, tour_done_at: Date.now(), builtin: builtin || base.builtin });
+    return NextResponse.json({ ok: true });
   }
 
   if (b.action === "cloud_email") {

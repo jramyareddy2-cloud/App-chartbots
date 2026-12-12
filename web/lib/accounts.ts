@@ -13,7 +13,9 @@ export interface Account { email: string; name: string; pw: string; status: Stat
   /** Set when the person asks for a password reset on the login page; cleared when an administrator sets a new one. */
   reset_requested_at?: number;
   /** The Google or Microsoft account the person uses for Live runs: the email entitlements and Google roles are granted to. */
-  cloud_email?: string; }
+  cloud_email?: string;
+  /** When the person finished or skipped the first-visit tour (shown once per account). */
+  tour_done_at?: number; }
 
 const URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;

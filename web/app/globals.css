@@ -265,3 +265,24 @@
   .rca-auth button[type="submit"]:not(:disabled):hover { transform: none; }
   .rca-ping { animation: none; }
 }
+
+/* Indeterminate bar for a step that's working. */
+@keyframes rca-indeterminate { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+.rca-indeterminate { animation: rca-indeterminate 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .rca-indeterminate { animation: none; width: 100%; opacity: .5; } }
+
+/* Product tour motion. All of it stops under prefers-reduced-motion. */
+@keyframes rca-tour-in { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes rca-tour-pop { 0% { transform: scale(.4) rotate(-12deg); opacity: 0; } 60% { transform: scale(1.12) rotate(4deg); opacity: 1; } 100% { transform: none; } }
+@keyframes rca-tour-halo { 0% { transform: scale(1); opacity: .8; } 100% { transform: scale(1.18); opacity: 0; } }
+@keyframes rca-tour-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rca-tour-burst { 0% { transform: translate(0,0) scale(.4); opacity: 1; } 100% { transform: translate(var(--dx), var(--dy)) scale(1); opacity: 0; } }
+.rca-tour-in { animation: rca-tour-in .35s cubic-bezier(.2,.8,.2,1) both; }
+.rca-tour-pop { animation: rca-tour-pop .5s cubic-bezier(.2,.8,.2,1) .05s both; }
+.rca-tour-halo { animation: rca-tour-halo 1.6s ease-out infinite; }
+.rca-tour-fade { animation: rca-tour-fade .3s ease-out both; }
+.rca-tour-burst { animation: rca-tour-burst .9s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .rca-tour-in, .rca-tour-pop, .rca-tour-halo, .rca-tour-fade, .rca-tour-burst { animation: none; }
+  .rca-tour-halo, .rca-tour-burst { display: none; }
+}

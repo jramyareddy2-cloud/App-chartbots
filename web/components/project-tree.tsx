@@ -97,7 +97,7 @@ export function ProjectTree({ nodes, preview, className }: { nodes: ProjectNode[
         ) : (
           <ul>
             {[...tree.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([org, envs]) => (
-              <Row key={org} depth={0} icon={Building2} label={org} open={isOpen(org)} onToggle={() => toggle(org)}
+              <Row key={org} depth={0} icon={Building2} label={org === "no-org" ? "No organization" : org} open={isOpen(org)} onToggle={() => toggle(org)}
                 isNew={pv?.org === org && !exists("org")} count={[...envs.values()].reduce((a, m) => a + [...m.values()].reduce((x, l) => x + l.length, 0), 0)}>
                 {[...envs.entries()].sort(([a], [b]) => envSort(a, b)).map(([env, apps]) => (
                   <Row key={env} depth={1} icon={isOpen(`${org}/${env}`) ? FolderOpen : FolderClosed} label={env}
