@@ -38,6 +38,23 @@ export function EntitlementsAdmin() {
   const [q, setQ] = React.useState("");
   const [open, setOpen] = React.useState<string | null>(null);
   const [addOrg, setAddOrg] = React.useState({ id: "", name: "" });
+  const [ceEdit, setCeEdit] = React.useState<string | null>(null);
+  const [ceVal, setCeVal] = React.useState("");
+  const [ceBusy, setCeBusy] = React.useState(false);
+
+  async function saveCloudEmail(a: Account) {
+    const v = ceVal.trim().toLowerCase();
+    if (v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { toast.error("Enter a valid email, or leave it empty to clear it."); return; }
+    setCeBusy(true);
+    try {
+      const r = await fetch("/auth/admin/accounts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "cloud_email", email: a.email, cloud_email: v }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { toast.error(d.detail ?? "Couldn't save the entitlement email."); return; }
+      setAccounts((xs) => xs?.map((x) => (x.email === a.email ? { ...x, cloud_email: v || undefined } : x)) ?? xs);
+      setCeEdit(null);
+      toast.success(v ? `Entitlement email for ${a.name} set to ${v}` : `Entitlement email for ${a.name} cleared`);
+    } finally { setCeBusy(false); }
+  }
 
   const loadOrgs = React.useCallback(() => api.gcpOrgs().then((r) => { setSignedIn(r.signed_in); setGoogleOrgs(r.orgs); }).catch(() => setSignedIn(false)), []);
   const load = React.useCallback(async () => {
@@ -159,9 +176,24 @@ export function EntitlementsAdmin() {
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium">{a.name}</p>
                       <p className="truncate text-sm text-muted-foreground">{a.email}</p>
-                      <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
-                        <BadgeCheck className="size-3.5 shrink-0" aria-hidden />Entitlement email: {a.cloud_email ?? <span className="text-amber-700 dark:text-amber-300">not given yet (they can add it on My profile)</span>}
-                      </p>
+                      {ceEdit === a.email ? (
+                        <form className="mt-1.5 flex max-w-md flex-wrap items-center gap-2" onSubmit={(ev) => { ev.preventDefault(); saveCloudEmail(a); }}>
+                          <label htmlFor={`ce-${a.email}`} className="sr-only">Entitlement email for {a.name}</label>
+                          <Input id={`ce-${a.email}`} type="email" autoFocus value={ceVal} onChange={(ev) => setCeVal(ev.target.value)}
+                            placeholder="their Google or Microsoft account" className="h-8 min-w-0 flex-1 text-sm" />
+                          <Button type="submit" size="sm" className="h-8" disabled={ceBusy}>{ceBusy ? <Loader2 className="size-3.5 animate-spin" /> : "Save"}</Button>
+                          <Button type="button" size="sm" variant="ghost" className="h-8" onClick={() => setCeEdit(null)}>Cancel</Button>
+                        </form>
+                      ) : (
+                        <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                          <BadgeCheck className="size-3.5 shrink-0" aria-hidden />Entitlement email:{" "}
+                          {a.cloud_email ? <span className="font-medium text-foreground">{a.cloud_email}</span> : <span className="text-amber-700 dark:text-amber-300">not given yet</span>}
+                          <button type="button" data-ce-edit={a.email} className="ml-1 font-medium text-primary underline-offset-2 hover:underline"
+                            onClick={() => { setCeEdit(a.email); setCeVal(a.cloud_email ?? ""); }}>
+                            {a.cloud_email ? "Change" : "Add"}
+                          </button>
+                        </p>
+                      )}
                     </div>
                     {a.status === "pending" && <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">Waiting for approval</span>}
                     <span className={cn("rounded-full border px-2.5 py-0.5 text-xs font-medium",

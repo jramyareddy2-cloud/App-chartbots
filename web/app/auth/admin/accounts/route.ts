@@ -20,11 +20,11 @@ export async function GET(req: NextRequest) {
   }, { headers: { "cache-control": "no-store" } });
 }
 
-/* POST {email, action: approve | disable | delete | reset, password?}. Administrators only. */
+/* POST {email, action: approve | disable | delete | reset | cloud_email, password?, cloud_email?}. Administrators only. */
 export async function POST(req: NextRequest) {
   const me = await admin(req);
   if (!me) return NextResponse.json({ detail: "Administrators only." }, { status: 403 });
-  const b = (await req.json().catch(() => ({}))) as { email?: string; action?: string; password?: string };
+  const b = (await req.json().catch(() => ({}))) as { email?: string; action?: string; password?: string; cloud_email?: string };
   const a = b.email ? await getAccount(b.email) : null;
   if (!a) return NextResponse.json({ detail: "No such account." }, { status: 404 });
   switch (b.action) {
@@ -41,6 +41,12 @@ export async function POST(req: NextRequest) {
       if (typeof b.password !== "string" || b.password.length < 10) return NextResponse.json({ detail: "Use a password of at least 10 characters." }, { status: 422 });
       await saveAccount({ ...a, pw: await hashPassword(b.password), reset_requested_at: undefined, pw_changed_at: Date.now() });
       break;
+    case "cloud_email": {
+      const ce = (b.cloud_email ?? "").trim().toLowerCase();
+      if (ce && (ce.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ce))) return NextResponse.json({ detail: "Enter a valid entitlement email, or leave it empty." }, { status: 422 });
+      await saveAccount({ ...a, cloud_email: ce || undefined });
+      break;
+    }
     default:
       return NextResponse.json({ detail: "Unknown action." }, { status: 400 });
   }
