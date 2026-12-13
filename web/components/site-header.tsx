@@ -38,7 +38,7 @@ function StatusList({ compact = false, mode }: { compact?: boolean; mode: { valu
   const items: { label: string; value: string; tone: Tone }[] = [
     {
       label: "AI agent",
-      value: error ? "API offline" : health ? (health.claude ? "Claude live" : "Local planner") : "Connecting",
+      value: error ? "API offline" : health ? (health.claude ? "Advanced ready" : "Local planner") : "Connecting",
       tone: error ? "bad" : health?.claude ? "ok" : "warn",
     },
     { label: "Cloud mode", ...mode },

@@ -46,7 +46,7 @@ function Provision() {
           { label: "Resources", value: resources.length },
           { label: "Regions in use", value: regions },
           { label: "Monthly run-rate", value: money(spend) },
-          { label: "AI planner", value: health?.claude ? "Claude live" : "Local", tone: health?.claude ? "ok" : "warn" },
+          { label: "AI planner", value: health?.claude ? "Advanced ready" : "Local", tone: health?.claude ? "ok" : "warn" },
         ]} />
 
       <div role="radiogroup" aria-label="What to create" className="grid gap-3 sm:grid-cols-2">
