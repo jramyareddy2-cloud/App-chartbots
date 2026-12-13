@@ -3,9 +3,11 @@ import Link from "next/link";
 import {
   Activity, ArrowRight, Bot, CheckCircle2, ClipboardList, FileCode2, KeyRound, LayoutDashboard,
   ListChecks, LockKeyhole, MessageSquareText, OctagonX, Rocket, ShieldCheck, Sparkles, Stethoscope, Wallet,
+  Users, BadgeCheck,
 } from "lucide-react";
 import { cookies } from "next/headers";
 import { CloudArt } from "@/components/cloud-art";
+import { LivePreview, RightNow } from "@/components/welcome-live";
 import { profileFor } from "@/lib/profile";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
 
@@ -16,21 +18,27 @@ export const metadata: Metadata = {
 
 const FEATURES = [
   {
-    icon: LayoutDashboard, name: "Cloud Pulse", lede: "The whole estate on one screen.",
-    points: ["Health, cost and open incidents for both clouds", "Run-rate trend, health and spend charts", "Service levels and error budgets at a glance"],
+    icon: LayoutDashboard, name: "Cloud Pulse", href: "/", lede: "The whole estate on one screen.",
+    points: ["Health, cost and open incidents for both clouds", "Live charts and a live activity feed", "Service levels and error budgets at a glance"],
   },
   {
-    icon: Rocket, name: "Provision", lede: "Create safely, from a blank project to a new workload.",
-    points: ["New project: a blank Google Cloud project or Azure resource group in 9 steps", "Maintenance request: describe what you need, Claude drafts the plan", "Terraform, cost estimate, SRE report, then STOP"],
+    icon: Rocket, name: "Provision", href: "/provision", lede: "Create safely, from a blank project to a new workload.",
+    points: ["New project: org → env → app → project, with a live run screen", "Maintenance request: describe what you need, Claude drafts the plan", "Terraform, cost estimate, SRE report, then STOP"],
   },
   {
-    icon: Stethoscope, name: "Troubleshoot", lede: "Runbooks that fix issues the same way every time.",
-    points: ["9 scripted runbooks: disks, pods, databases, network, deploys, quota", "You choose the fix; a verify step confirms it", "A postmortem draft, and Claude for a second opinion"],
+    icon: Stethoscope, name: "Troubleshoot", href: "/troubleshoot", lede: "Runbooks that fix issues the same way every time.",
+    points: ["9 scripted runbooks: disks, pods, databases, network, deploys, quota", "Step-by-step progress; you choose the fix, a verify step confirms it", "A postmortem draft, and Claude for a second opinion"],
   },
   {
-    icon: Activity, name: "Activity", lede: "Every change, in order.",
-    points: ["Provisions, failures, fixes and plans", "Time to resolve for every incident", "A clear audit trail for reviews"],
+    icon: Activity, name: "Activity", href: "/activity", lede: "Every change, in order.",
+    points: ["Provisions, failures, fixes and plans", "Who created each project, and when", "A clear audit trail for reviews"],
   },
+];
+
+const ADMIN = [
+  { icon: Users, name: "Users", href: "/users", text: "Approve new accounts and reset passwords" },
+  { icon: BadgeCheck, name: "Entitlements", href: "/entitlements", text: "Decide who can create real projects, and where" },
+  { icon: ShieldCheck, name: "Approvals", href: "/approvals", text: "Approve or reject project deletions" },
 ];
 
 const STEPS = [
@@ -49,37 +57,6 @@ const SAFETY = [
 ];
 
 const STACK = ["Next.js 15", "TypeScript", "Tailwind CSS", "shadcn/ui", "Google A2UI", "Claude", "Google ADK", "LangGraph", "FastAPI", "Terraform / OpenTofu"];
-
-function PreviewCard() {
-  /* A drawn preview of Cloud Pulse, using the sample estate's real figures. */
-  const kpis = [["Resources", "14"], ["Run-rate", "$1,482"], ["Incidents", "5"], ["Healthy", "64%"]];
-  return (
-    <div className="rounded-xl border border-white/10 bg-white/[0.04] p-4 shadow-2xl shadow-black/30 backdrop-blur" aria-hidden>
-      <div className="mb-3 flex items-center gap-2 text-[12px] text-slate-400">
-        <span className="size-2.5 rounded-full bg-red-400/80" /><span className="size-2.5 rounded-full bg-amber-400/80" /><span className="size-2.5 rounded-full bg-emerald-400/80" />
-        <span className="ml-2">Cloud Pulse · sample estate</span>
-      </div>
-      <div className="grid grid-cols-4 gap-2">
-        {kpis.map(([k, v]) => (
-          <div key={k} className="rounded-lg bg-white/[0.06] p-2.5">
-            <div className="text-[11px] text-slate-400">{k}</div>
-            <div className="text-lg font-semibold text-white">{v}</div>
-          </div>
-        ))}
-      </div>
-      <svg viewBox="0 0 300 90" className="mt-3 h-auto w-full">
-        <defs>
-          <linearGradient id="wp-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#f47230" stopOpacity="0.35" /><stop offset="1" stopColor="#f47230" stopOpacity="0" /></linearGradient>
-          <linearGradient id="wp-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#338ced" stopOpacity="0.35" /><stop offset="1" stopColor="#338ced" stopOpacity="0" /></linearGradient>
-        </defs>
-        <path d="M0 88 C40 88 50 86 70 60 C85 44 100 50 120 50 C150 50 160 30 180 22 C210 14 240 14 300 10 V90 H0Z" fill="url(#wp-a)" />
-        <path d="M0 88 C40 88 50 86 70 60 C85 44 100 50 120 50 C150 50 160 30 180 22 C210 14 240 14 300 10" fill="none" stroke="#f47230" strokeWidth="2" />
-        <path d="M0 89 C50 89 70 87 95 82 C110 79 115 40 130 36 C160 30 175 30 195 24 C230 22 260 22 300 22 V90 H0Z" fill="url(#wp-g)" />
-        <path d="M0 89 C50 89 70 87 95 82 C110 79 115 40 130 36 C160 30 175 30 195 24 C230 22 260 22 300 22" fill="none" stroke="#338ced" strokeWidth="2" />
-      </svg>
-    </div>
-  );
-}
 
 export default async function WelcomePage() {
   const me = await profileFor((await verifySession((await cookies()).get(SESSION_COOKIE)?.value))?.email);
@@ -118,10 +95,12 @@ export default async function WelcomePage() {
           </div>
           <div className="relative mx-auto w-full max-w-[520px]">
             <CloudArt animated className="mx-auto h-auto w-full max-w-[400px]" />
-            <div className="mt-4 sm:mx-6"><PreviewCard /></div>
+            <div className="mt-4 sm:mx-6"><LivePreview /></div>
           </div>
         </div>
       </section>
+
+      <RightNow />
 
       <section id="features" className="scroll-mt-6">
         <div className="max-w-2xl space-y-2">
@@ -131,27 +110,48 @@ export default async function WelcomePage() {
         </div>
         <div className="mt-10 grid gap-4 md:grid-cols-2">
           {FEATURES.map((f) => (
-            <article key={f.name} className="border bg-card p-6">
+            <Link key={f.name} href={f.href}
+              className="rca-reveal group relative flex flex-col overflow-hidden border bg-card p-6 transition-all hover:-translate-y-1 hover:border-primary/60 hover:shadow-lg">
+              <span className="absolute inset-x-0 top-0 h-0.5 origin-left scale-x-0 bg-gradient-to-r from-primary to-cyan-500 transition-transform duration-300 group-hover:scale-x-100" aria-hidden />
               <div className="flex items-center gap-3">
-                <span className="grid size-11 place-items-center rounded-lg bg-primary/10 text-primary" aria-hidden><f.icon className="size-5" /></span>
+                <span className="grid size-11 place-items-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground" aria-hidden><f.icon className="size-5" /></span>
                 <div>
                   <h3 className="text-lg font-semibold">{f.name}</h3>
                   <p className="text-sm text-muted-foreground">{f.lede}</p>
                 </div>
               </div>
-              <ul className="mt-5 space-y-2.5">
+              <ul className="mt-5 flex-1 space-y-2.5">
                 {f.points.map((pt) => (
                   <li key={pt} className="flex items-start gap-2.5 text-[15px]">
                     <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />{pt}
                   </li>
                 ))}
               </ul>
-            </article>
+              <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-medium text-primary">
+                Open {f.name}<ArrowRight className="size-4 transition-transform group-hover:translate-x-1" aria-hidden />
+              </span>
+            </Link>
           ))}
         </div>
+        {me?.admin && (
+          <div className="rca-reveal mt-4 border border-dashed bg-card/60 p-5">
+            <p className="mb-3 text-sm font-medium text-muted-foreground">For administrators</p>
+            <div className="grid gap-3 md:grid-cols-3">
+              {ADMIN.map((a) => (
+                <Link key={a.name} href={a.href} className="group flex items-start gap-3 rounded-md p-2 transition-colors hover:bg-primary/5">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary" aria-hidden><a.icon className="size-4" /></span>
+                  <span>
+                    <span className="flex items-center gap-1 font-semibold">{a.name}<ArrowRight className="size-3.5 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden /></span>
+                    <span className="block text-sm text-muted-foreground">{a.text}</span>
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
 
-      <section>
+      <section className="rca-reveal">
         <div className="grid gap-6 md:grid-cols-2">
           <div className="rounded-xl border border-primary/25 bg-primary/5 p-6">
             <div className="flex items-center gap-2 text-primary"><Sparkles className="size-5" aria-hidden /><h3 className="font-semibold">Live AI workflow for provisioning</h3></div>
@@ -168,7 +168,7 @@ export default async function WelcomePage() {
         </div>
       </section>
 
-      <section id="how" className="scroll-mt-6">
+      <section id="how" className="rca-reveal scroll-mt-6">
         <div className="max-w-2xl space-y-2">
           <p className="text-sm font-medium text-primary">How it works</p>
           <h2 className="text-3xl font-semibold tracking-tight">From a sentence to a safe plan in three steps</h2>
@@ -185,7 +185,7 @@ export default async function WelcomePage() {
         </ol>
       </section>
 
-      <section id="safety" className="scroll-mt-6 rounded-2xl bg-ink text-slate-200">
+      <section id="safety" className="rca-reveal scroll-mt-6 rounded-2xl bg-ink text-slate-200">
         <div className="px-6 py-10 sm:px-10 sm:py-12">
           <div className="max-w-2xl space-y-2">
             <p className="text-sm font-medium text-sky-400">Safety</p>
