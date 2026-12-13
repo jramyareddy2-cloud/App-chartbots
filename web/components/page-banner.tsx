@@ -1,6 +1,7 @@
 import * as React from "react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { CountUp } from "@/components/count-up";
 
 /* The dark header band at the top of each working page: what the page is for, plus a
    few live figures so the page opens with something to read. */
@@ -34,7 +35,7 @@ export function PageBanner({ eyebrow, title, text, icon: Icon, stats, children }
             {stats.map((s) => (
               <div key={s.label} className="min-w-[128px] rounded-xl border border-white/10 bg-white/[0.05] px-4 py-3 backdrop-blur">
                 <dt className="text-xs text-slate-400">{s.label}</dt>
-                <dd className={cn("mt-0.5 text-xl font-semibold text-white tabular-nums", s.tone && TONE[s.tone])}>{s.value}</dd>
+                <dd className={cn("mt-0.5 text-xl font-semibold text-white tabular-nums", s.tone && TONE[s.tone])}><CountUp value={s.value} /></dd>
               </div>
             ))}
           </dl>

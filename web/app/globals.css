@@ -332,3 +332,8 @@
 @media (prefers-reduced-motion: reduce) {
   .rca-live-dot, .rca-reveal { animation: none; }
 }
+
+/* Provision: a destination chip pops when it gets its value. */
+@keyframes rca-pop { 0% { transform: scale(.85); opacity: .4; } 60% { transform: scale(1.06); } 100% { transform: none; opacity: 1; } }
+.rca-pop { animation: rca-pop .35s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .rca-pop { animation: none; } }

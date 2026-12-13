@@ -27,8 +27,8 @@ export const api = {
   iac: (spec: Spec) => post<{ cli: string; terraform: string }>("/api/iac", spec),
   estimate: (spec: Spec, target: Target | null = null) =>
     post<{ est: string; quota: string; tone: string; cli: string; terraform: string }>("/api/agent/estimate", { ...spec, target }),
-  agentTurn: (message: string, history: { role: string; content: string }[], target: Target | null = null) =>
-    post<{ mode: "claude" | "local"; say: string; note?: string; messages: A2Message[] }>("/api/agent/turn", { message, history, target }),
+  agentTurn: (message: string, history: { role: string; content: string }[], target: Target | null = null, useClaude = false) =>
+    post<{ mode: "claude" | "local"; say: string; note?: string; messages: A2Message[] }>("/api/agent/turn", { message, history, target, use_claude: useClaude }),
   targets: (token?: string) =>
     call<{ targets: TargetInfo[]; errors: Record<string, string>; can_list: Record<string, boolean>; authorized: boolean }>("/api/targets", {
       headers: token ? { "x-operator-token": token } : {},

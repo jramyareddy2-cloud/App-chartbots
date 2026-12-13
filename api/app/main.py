@@ -60,6 +60,7 @@ class AgentTurn(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     history: list[Turn] = []
     target: dict[str, Any] | None = None
+    use_claude: bool = True  # False: the built-in planner answers and Claude is not called
 
 
 class Spec(BaseModel):
@@ -153,7 +154,10 @@ async def agent_turn(body: AgentTurn) -> dict:
     """One turn of the live provisioning agent. Returns A2UI messages for surface 'provision'."""
     res = await store.resources()
     tgt = _target(body.target)
-    if agent.configured():
+    fallback_note = None
+    if not body.use_claude:
+        pass
+    elif agent.configured():
         try:
             return {"mode": "claude", **await agent.turn(body.message, [t.model_dump() for t in body.history], res, tgt)}
         except agent.AgentError as e:

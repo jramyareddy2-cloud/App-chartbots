@@ -106,6 +106,8 @@ const STEP_TEXT: Record<string, string> = {
   remediation: "Each fix with its command, ready to run when you choose.",
 };
 
+const DRAFT_KEY = "rca-new-project-draft";
+
 type Wiz = { title: string; hint: string; heading: string; sub: (c: Cloud) => string; icon: React.ComponentType<{ className?: string }>; keys: string[] };
 const WIZ: Wiz[] = [
   { title: "Destination", hint: "Where it goes", heading: "Where should it live?", icon: FolderTree, keys: ["org", "env", "app"],
@@ -124,6 +126,20 @@ export function NewProject() {
   const [spec, setSpec] = React.useState<ProjectSpec>(() => blank("gcp", null));
   const [tried, setTried] = React.useState(false);
   const [step, setStep] = React.useState(0);
+  // The unfinished form is kept in this browser, so a refresh or a visit to another page doesn't lose it.
+  const restored = React.useRef(false);
+  const [draftNote, setDraftNote] = React.useState(false);
+  React.useEffect(() => {
+    try {
+      const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
+      if (d?.spec && (d.spec.display_name || d.spec.app || d.spec.env || d.spec.region)) {
+        restored.current = true;
+        setSpec({ ...blank(d.spec.cloud === "azure" ? "azure" : "gcp", null), ...d.spec });
+        setStep(Math.min(Math.max(0, Number(d.step) || 0), WIZ.length - 1));
+        setDraftNote(true);
+      }
+    } catch { /* a broken draft is ignored */ }
+  }, []);
   const resultsRef = React.useRef<HTMLElement>(null);
   const [touched, setTouched] = React.useState<Set<string>>(new Set());
   const [tree, setTree] = React.useState<ProjectNode[] | null>(null);
@@ -160,7 +176,7 @@ export function NewProject() {
   function stopRun() { cancelRef.current = true; setCancelling(true); if (pauseResolve.current) resume(false); }
 
   React.useEffect(() => {
-    api.projectOptions().then((o) => { setOpts(o); setSpec((s) => ({ ...s, apis: blank(s.cloud, o).apis })); }).catch(() => toast.error("The API is not reachable"));
+    api.projectOptions().then((o) => { setOpts(o); setSpec((s) => (restored.current ? s : { ...s, apis: blank(s.cloud, o).apis })); }).catch(() => toast.error("The API is not reachable"));
   }, []);
 
   // Live mode: the person signs in to the cloud in a popup; the site keeps the token in an encrypted cookie.
@@ -264,6 +280,13 @@ export function NewProject() {
     setSpec((s) => ({ ...blank(c, opts), env: s.env, app: s.app }));
     setMode("dry"); setTried(false); setTouched(new Set(["env", "app"]));
   };
+  React.useEffect(() => {
+    if (running || ranSpec) return; // after a run, the form is not kept as a draft
+    const t = setTimeout(() => {
+      if (spec.display_name || spec.app || spec.env || spec.region) localStorage.setItem(DRAFT_KEY, JSON.stringify({ spec, step }));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [spec, step, running, ranSpec]);
   const errs = problems(spec);
   const show = (k: string) => (tried || touched.has(k) ? errs[k] : undefined);
   const required = ["org", "env", "app", "display_name", "region", ...(spec.network ? ["cidr"] : [])];
@@ -276,6 +299,12 @@ export function NewProject() {
   }
   const catalog = opts?.apis[spec.cloud] ?? [];
   const toggleApi = (id: string) => set("apis", spec.apis.includes(id) ? spec.apis.filter((a) => a !== id) : [...spec.apis, id]);
+
+  function startFresh() {
+    localStorage.removeItem(DRAFT_KEY);
+    restored.current = false;
+    setSpec(blank(spec.cloud, opts)); setStep(0); setTouched(new Set()); setTried(false); setDraftNote(false);
+  }
 
   async function run() {
     if (!opts) return;
@@ -308,6 +337,7 @@ export function NewProject() {
       setRows((r) => r && r.map((x, i) => (i >= from ? { id: x.id, label: x.label, status: "wait" } : x)));
     }
     cancelRef.current = false; setCancelling(false); setFailedIdx(null); setPausedAt(null);
+    localStorage.removeItem(DRAFT_KEY); setDraftNote(false);
     setRunning(true); setStopped(false); setRunT({ t0: Date.now() }); setNow(Date.now());
     runRef.current = { spec: sp, mode: runMode, ctx: ctx0 };
     let ctx: Record<string, unknown> = ctx0;
@@ -438,7 +468,12 @@ export function NewProject() {
                     {ok && !on ? <Check className="size-4" /> : <w.icon className="size-4" />}
                   </span>
                   <span className="min-w-0">
-                    <span className="block text-xs text-muted-foreground">{w.hint}</span>
+                    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">{w.hint}
+                      {w.keys.length > 0 && (() => {
+                        const n = w.keys.filter((k) => !errs[k]).length;
+                        return <span className={cn("rounded-full px-1.5 text-[10px] font-semibold tabular-nums transition-colors", n === w.keys.length ? "bg-success/15 text-success" : "bg-muted text-muted-foreground")}>{n}/{w.keys.length}</span>;
+                      })()}
+                    </span>
                     <span className={cn("block truncate text-sm font-semibold", !on && "text-foreground/80")}>{w.title}</span>
                   </span>
                 </button>
@@ -451,7 +486,15 @@ export function NewProject() {
         </div>
 
         <div className="grid lg:grid-cols-[minmax(0,1fr)_400px]">
-          <form className="flex min-h-[460px] flex-col p-6 sm:p-8" onSubmit={(e) => { e.preventDefault(); run(); }} aria-label="Project settings" noValidate>
+          <form className="flex min-h-[460px] flex-col p-6 sm:p-8" onSubmit={(e) => { e.preventDefault(); run(); }} aria-label="Project settings" noValidate
+            onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !running) { e.preventDefault(); if (step < WIZ.length - 1) next(); else run(); } }}>
+            {draftNote && (
+              <div role="status" className="rca-ts-in mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-primary/30 bg-primary/[0.05] px-3 py-2 text-sm">
+                <span>Your unfinished form was restored.</span>
+                <button type="button" onClick={startFresh} className="font-medium text-primary underline-offset-2 hover:underline">Start fresh</button>
+                <button type="button" onClick={() => setDraftNote(false)} className="ml-auto text-xs text-muted-foreground hover:text-foreground" aria-label="Dismiss">Dismiss</button>
+              </div>
+            )}
             <div key={step} className="rca-fade-up flex-1 space-y-5">
               <div>
                 <h2 className="text-xl font-semibold tracking-tight">{WIZ[step].heading}</h2>
@@ -648,7 +691,9 @@ export function NewProject() {
 
             <div className="mt-8 flex items-center justify-between gap-3 border-t pt-5">
               <Button type="button" variant="ghost" onClick={() => setStep((n) => Math.max(0, n - 1))} disabled={step === 0 || running}>Back</Button>
-              <span className="hidden text-xs text-muted-foreground sm:block tabular-nums">{done} of {required.length} fields complete</span>
+              <span className="hidden text-center text-xs text-muted-foreground sm:block tabular-nums">{done} of {required.length} fields complete
+                <span className="block text-[11px] opacity-80">Ctrl+Enter for {step < WIZ.length - 1 ? "next step" : "run"} · saved as you type</span>
+              </span>
               {step < WIZ.length - 1 ? (
                 <Button type="button" onClick={next}>Next: {WIZ[step + 1].title}<ChevronRight /></Button>
               ) : (
@@ -667,8 +712,8 @@ export function NewProject() {
                 {[["org", spec.org ? orgLabel(spec.org) : "", "organization"], ["env", spec.env, "environment"], ["app", spec.app, "application"], ["display_name", spec.project_id || spec.display_name, "project"]].map(([k, v, ph], i) => (
                   <React.Fragment key={k}>
                     {i > 0 && <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden />}
-                    <span className={cn("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5",
-                      v && !errs[k] ? "bg-card font-medium shadow-sm ring-1 ring-border" : "border border-dashed text-muted-foreground italic")}>
+                    <span key={v ? `${k}-on` : `${k}-off`} className={cn("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5",
+                      v && !errs[k] ? "rca-pop bg-card font-medium shadow-sm ring-1 ring-border" : "border border-dashed text-muted-foreground italic")}>
                       {k === "display_name" ? <FolderPlus className="size-3.5" aria-hidden /> : <FolderTree className="size-3.5" aria-hidden />}{v || ph}
                     </span>
                   </React.Fragment>

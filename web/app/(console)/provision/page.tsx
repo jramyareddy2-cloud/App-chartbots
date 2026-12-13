@@ -24,8 +24,8 @@ const OPTIONS: { id: Mode; icon: React.ComponentType<{ className?: string }>; ti
     id: "resource",
     icon: Boxes,
     title: "Maintenance request",
-    text: "Ask for a VM, cluster, database or app in an existing project. Claude drafts an editable plan: deployed on the sample estate, or written as Terraform for your real project.",
-    tag: "AI plan · sample or real project",
+    text: "Ask for a VM, cluster, database or app in an existing project. The built-in planner, or Claude if you choose, drafts an editable plan: deployed on the sample estate, or written as Terraform for your real project.",
+    tag: "Guided plan · sample or real project",
   },
 ];
 
@@ -54,7 +54,7 @@ function Provision() {
           const on = mode === o.id;
           return (
             <button key={o.id} type="button" role="radio" aria-checked={on} onClick={() => choose(o.id)}
-              className={cn("flex gap-4 border bg-card p-4 text-left transition-colors hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground",
+              className={cn("flex gap-4 border bg-card p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground",
                 on && "border-primary ring-1 ring-primary")}>
               <span className={cn("grid size-10 shrink-0 place-items-center rounded-md border", on ? "border-primary bg-primary text-primary-foreground" : "bg-background")}>
                 <o.icon className="size-5" />

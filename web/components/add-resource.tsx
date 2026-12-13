@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Check, ChevronsUpDown, CircleHelp, CircleX, ClipboardCheck, FileCode2, Loader2, MessageSquareText, OctagonX, Search, Sparkles } from "lucide-react";
+import { Check, ChevronsUpDown, CircleHelp, CircleX, ClipboardCheck, Cpu, FileCode2, Loader2, MessageSquareText, OctagonX, Search, Sparkles, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -242,6 +242,11 @@ export function AddResource() {
     }, 250);
   }, [target]);
 
+  // Claude is opt-in here: every Claude draft uses API credit. The choice is remembered in this browser.
+  const [useClaude, setUseClaude] = React.useState(false);
+  React.useEffect(() => { setUseClaude(localStorage.getItem("rca-planner") === "claude"); }, []);
+  const setPlanner = (v: boolean) => { setUseClaude(v); localStorage.setItem("rca-planner", v ? "claude" : "builtin"); };
+
   async function send(message: string) {
     const m = message.trim();
     if (!m || busy) return;
@@ -253,7 +258,7 @@ export function AddResource() {
     setOutcome(null);
     setTplan(null);
     try {
-      const r = await api.agentTurn(m, history, target);
+      const r = await api.agentTurn(m, history, target, useClaude);
       logA2("in", r.messages);
       const { surfaces: next, errors } = apply({}, r.messages);
       setSurfaces(next);
@@ -332,7 +337,7 @@ export function AddResource() {
     } else if (a.name === "ask") send(String(a.context.question ?? ""));
   }
 
-  const who = health?.claude ? "Claude" : "A local rule-based planner (Claude isn't configured)";
+  const who = useClaude && health?.claude ? "Claude" : "The built-in planner";
   return (
     <div className="space-y-8">
       <p className="max-w-3xl text-[15px] text-muted-foreground">
@@ -346,6 +351,7 @@ export function AddResource() {
         <section aria-label="Conversation" className="min-w-0 space-y-4">
           <TargetPicker target={target} onChange={chooseTarget} disabled={busy} />
           {target && <DeleteRequestCard key={tkey(target)} cloud={target.cloud} projectId={target.id} />}
+          <PlannerChoice value={useClaude} onChange={setPlanner} claudeReady={!!health?.claude} disabled={busy} />
           <form onSubmit={(e) => { e.preventDefault(); send(text); }} className="space-y-2">
             <label htmlFor="ask" className="text-sm font-semibold">What should we build{target ? ` in ${target.id}` : ""}?</label>
             <Textarea id="ask" value={text} onChange={(e) => setText(e.target.value)} rows={3}
@@ -356,15 +362,26 @@ export function AddResource() {
                 {busy && <Loader2 className="animate-spin" />} Draft a plan
               </Button>
               <span className="text-xs text-muted-foreground">Enter sends · Shift+Enter for a new line</span>
+              {turns.length > 0 && (
+                <Button type="button" variant="ghost" size="sm" className="ml-auto" onClick={reset} disabled={busy}>Start over</Button>
+              )}
             </div>
           </form>
           {!turns.length && (
             <div className="space-y-2">
               <p className="text-sm text-muted-foreground">Or start from one of these:</p>
               <div className="flex flex-col items-start gap-2">
-                {PRESETS[target ? target.cloud : "demo"].map((p) => (
-                  <Button key={p} variant="outline" size="sm" className="h-auto py-1.5 text-left whitespace-normal" onClick={() => send(p)} disabled={busy}>{p}</Button>
-                ))}
+                {PRESETS[target ? target.cloud : "demo"].map((p, i) => {
+                  const az = /azure|aks|\bvm/i.test(p) && !/google|cloud run/i.test(p) || target?.cloud === "azure";
+                  return (
+                    <Button key={p} variant="outline" size="sm" onClick={() => send(p)} disabled={busy}
+                      style={{ animationDelay: `${i * 70}ms` }}
+                      className="rca-ts-in group h-auto gap-2 py-1.5 text-left whitespace-normal transition-transform hover:-translate-y-0.5 hover:border-primary">
+                      <span className={cn("rounded px-1 text-[10px] font-bold", az ? "bg-sky-500/10 text-sky-700 dark:text-sky-300" : "bg-blue-500/10 text-blue-700 dark:text-blue-300")}>{az ? "AZ" : "GCP"}</span>
+                      {p}
+                    </Button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -372,31 +389,40 @@ export function AddResource() {
             {turns.map((t, i) => (
               <li key={i} className={cn("border-l-4 px-3 py-2 text-sm", t.role === "user" ? "border-primary bg-card" : "border-muted-foreground/40")}>
                 <span className="mb-0.5 block text-xs font-semibold text-muted-foreground">
-                  {t.role === "user" ? "You" : t.mode === "claude" ? "Claude" : "Local planner"}
+                  {t.role === "user" ? "You" : t.mode === "claude" ? "Claude" : "Built-in planner"}
                 </span>
                 {t.content}
                 {t.note && <span className="mt-1 block text-xs text-muted-foreground">{t.note}</span>}
               </li>
             ))}
+            {busy && turns[turns.length - 1]?.role === "user" && (
+              <li className="rca-ts-in flex items-center gap-2 border-l-4 border-primary/40 px-3 py-2 text-sm text-muted-foreground">
+                <span className="text-xs font-semibold">{useClaude && health?.claude ? "Claude" : "Built-in planner"}</span>
+                <span className="inline-flex gap-1" aria-label="Drafting the plan">
+                  {[0, 1, 2].map((d) => <span key={d} className="size-1.5 animate-bounce rounded-full bg-primary" style={{ animationDelay: `${d * 150}ms` }} />)}
+                </span>
+                drafting the plan…
+              </li>
+            )}
           </ol>
         </section>
 
         <section aria-label="Plan" className="space-y-6">
           {plan?.root ? (
-            <A2SurfaceView surface={plan} busy={busy} onAction={onAction} onChange={onChange} />
+            <div key={turns.length} className="rca-ts-in"><A2SurfaceView surface={plan} busy={busy} onAction={onAction} onChange={onChange} /></div>
           ) : !stages && !tplan ? (
             <div className="border bg-card p-6">
               <div className="flex items-start gap-3">
                 <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary" aria-hidden><Sparkles className="size-5" /></span>
                 <div>
                   <h2 className="text-lg font-semibold">Your plan will appear here</h2>
-                  <p className="text-sm text-muted-foreground">Claude answers in A2UI, so the plan arrives as a form you can edit, not a wall of text.</p>
+                  <p className="text-sm text-muted-foreground">{who} answers in A2UI, so the plan arrives as a form you can edit, not a wall of text.</p>
                 </div>
               </div>
               <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                 <FlowSteps steps={[
                   { icon: MessageSquareText, title: "Describe it", text: "Plain English: what, where, how big, which environment." },
-                  { icon: Sparkles, title: "Claude drafts a plan", text: "Cloud, type, region, size and count, with cost and quota checked." },
+                  { icon: Sparkles, title: `${useClaude && health?.claude ? "Claude" : "The planner"} drafts a plan`, text: "Cloud, type, region, size and count, with cost and quota checked." },
                   { icon: ClipboardCheck, title: "Review and edit", text: "Change any field; the estimate updates as you go." },
                   { icon: FileCode2, title: "Provision or write Terraform", text: "Sample estate: a 6-stage pipeline. Real project: Terraform, then STOP." },
                 ]} />
@@ -459,6 +485,37 @@ export function AddResource() {
             <TabsContent value="a2ui"><A2Inspector /></TabsContent>
           </Tabs>
         </section>
+      </div>
+    </div>
+  );
+}
+
+/* Which planner drafts the plan. Built-in is the default; Claude is opt-in because it uses API credit. */
+function PlannerChoice({ value, onChange, claudeReady, disabled }: { value: boolean; onChange: (v: boolean) => void; claudeReady: boolean; disabled?: boolean }) {
+  const opts = [
+    { v: false, icon: Cpu, title: "Built-in planner", text: "Instant, rule-based" },
+    { v: true, icon: Wand2, title: "Claude", text: claudeReady ? "Uses API credit" : "Not configured on the server" },
+  ];
+  return (
+    <div className="space-y-1.5">
+      <p className="text-sm font-semibold" id="planner-h">Planner</p>
+      <div role="radiogroup" aria-labelledby="planner-h" className="grid grid-cols-2 gap-2">
+        {opts.map((o) => {
+          const on = value === o.v, off = o.v && !claudeReady;
+          return (
+            <button key={o.title} type="button" role="radio" aria-checked={on} disabled={disabled || off} onClick={() => onChange(o.v)}
+              className={cn("flex min-w-0 items-center gap-2.5 rounded-lg border bg-card px-3 py-2 text-left transition-all hover:-translate-y-0.5 hover:border-primary disabled:pointer-events-none disabled:opacity-50",
+                on && "border-primary ring-1 ring-primary")}>
+              <span className={cn("grid size-8 shrink-0 place-items-center rounded-md transition-colors", on ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>
+                <o.icon className="size-4" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold">{o.title}</span>
+                <span className="block truncate text-xs text-muted-foreground">{o.text}</span>
+              </span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );
