@@ -107,7 +107,7 @@ export interface ProjectOptions {
 }
 
 export interface CloudSignIn { configured: boolean; connected: boolean; who: string | null; exp: number | null; shared?: boolean; }
-export interface SharedCloud { configured: boolean; connected: boolean; who: string | null; by: string | null; at: number | null; admin: boolean; can_use: boolean; }
+export interface SharedCloud { cloud?: Cloud; configured: boolean; connected: boolean; who: string | null; by: string | null; at: number | null; admin: boolean; can_use: boolean; }
 
 export interface ProjectSpec {
   cloud: Cloud;
@@ -180,6 +180,7 @@ export interface ProjectLogEntry {
   user: string;
   /** The Google account the Live run used. */
   google?: string;
+  microsoft?: string;
   deleted_at?: number;
   deleted_by?: string;
 }

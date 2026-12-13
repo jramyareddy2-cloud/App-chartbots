@@ -16,7 +16,7 @@ type Step = { target?: string; title: string; text: string; icon: LucideIcon };
 const STEPS: Step[] = [
   { icon: Sparkles, title: "Welcome to R-Cloud-AI", text: "A quick look at where things are. It takes under a minute, and you can skip it at any time." },
   { icon: LayoutDashboard, target: 'nav[aria-label="Main"] a[href="/"]', title: "Cloud Pulse", text: "The whole estate on one screen: health, monthly cost, open incidents and service levels for Google Cloud and Azure." },
-  { icon: Rocket, target: 'nav[aria-label="Main"] a[href="/provision"]', title: "Provision", text: "Create a project in org → env → app folders, or ask Claude for a change to an existing one. Watch every step run live." },
+  { icon: Rocket, target: 'nav[aria-label="Main"] a[href="/provision"]', title: "Provision", text: "Create a project in org → env → app folders, or ask the Advanced planner for a change to an existing one. Watch every step run live." },
   { icon: Stethoscope, target: 'nav[aria-label="Main"] a[href="/troubleshoot"]', title: "Troubleshoot", text: "Pick an incident and run its runbook: the same checks every time, then you choose the fix." },
   { icon: Activity, target: 'nav[aria-label="Main"] a[href="/activity"]', title: "Activity", text: "Every plan, change, fix and project, with who did it and when." },
   { icon: UserRound, target: 'button[aria-label^="Account menu"]', title: "Your account", text: "Your profile, password, cloud connections and sign-out. You can replay this tour from here too." },

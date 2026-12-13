@@ -45,9 +45,9 @@ export const api = {
   projectOptions: () => call<ProjectOptions>("/api/projects/options"),
   gcpOrgs: () => call<{ signed_in: boolean; orgs: { id: string; name: string }[]; error?: string }>("/api/projects/orgs"),
   cloudStatus: () => call<Record<Cloud, CloudSignIn>>("/auth/cloud/status"),
-  sharedCloud: () => call<SharedCloud>("/auth/cloud/shared"),
-  sharedCloudUse: () => call<{ ok: boolean; who: string }>("/auth/cloud/shared", { method: "POST", body: JSON.stringify({ action: "use" }), headers: { "content-type": "application/json" } }),
-  sharedCloudDisconnect: () => call<{ ok: boolean }>("/auth/cloud/shared", { method: "POST", body: JSON.stringify({ action: "disconnect" }), headers: { "content-type": "application/json" } }),
+  sharedCloud: (cloud: Cloud = "gcp") => call<SharedCloud>(`/auth/cloud/shared?cloud=${cloud}`),
+  sharedCloudUse: (cloud: Cloud = "gcp") => call<{ ok: boolean; who: string }>("/auth/cloud/shared", { method: "POST", body: JSON.stringify({ action: "use", cloud }), headers: { "content-type": "application/json" } }),
+  sharedCloudDisconnect: (cloud: Cloud = "gcp") => call<{ ok: boolean }>("/auth/cloud/shared", { method: "POST", body: JSON.stringify({ action: "disconnect", cloud }), headers: { "content-type": "application/json" } }),
   cloudSignOut: (cloud: Cloud) => call<{ ok: boolean }>("/auth/cloud/status", { method: "POST", body: JSON.stringify({ cloud }), headers: { "content-type": "application/json" } }),
   projectNameCheck: (cloud: Cloud, name: string) =>
     post<{ name: string; taken: boolean; suggestion: string | null; checked_cloud: boolean }>("/api/projects/name-check", { cloud, name }),

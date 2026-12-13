@@ -127,7 +127,7 @@ function Troubleshoot() {
     <div className="space-y-8">
       <PageBanner eyebrow="Troubleshoot · scripted runbooks" icon={Stethoscope}
         title={incidents.length ? `${incidents.length} incident${incidents.length > 1 ? "s" : ""} waiting` : "No open incidents"}
-        text={<>Each runbook runs the same checks in the same order every time, driven by a LangGraph state machine. You choose the fix; Claude can give a second opinion{health?.claude ? "" : " once ANTHROPIC_API_KEY is set"}.</>}
+        text={<>Each runbook runs the same checks in the same order every time, driven by a LangGraph state machine. You choose the fix; the Advanced AI can give a second opinion{health?.claude ? "" : " once it is set up"}.</>}
         stats={[
           { label: "Open incidents", value: incidents.length, tone: incidents.length ? "warn" : "ok" },
           { label: "SEV1", value: sev1, tone: sev1 ? "bad" : "ok" },

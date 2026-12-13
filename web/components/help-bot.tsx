@@ -69,7 +69,7 @@ const KB: Entry[] = [
     a: () => "The Activity page lists every change, failure and fix, and a Project creation block shows each project with who created it, its ID and where it went.",
     link: ["/activity", "Open Activity"] },
   { id: "ai", q: "What does the AI agent do?", keys: ["ai", "claude", "agent", "a2ui", "plan", "llm", "model"],
-    a: () => "The AI agent (Claude, through Google ADK) turns a plain-English request into an editable A2UI plan: cloud, type, size, region and cost, with its reasoning. It is used in Maintenance requests and for second opinions in Troubleshoot. This help bot is not AI; it answers from a fixed set of topics." },
+    a: () => "The Advanced planner (Claude, through Google ADK) turns a plain-English request into an editable A2UI plan: cloud, type, size, region and cost, with its reasoning. It is used in Maintenance requests and for second opinions in Troubleshoot. This help bot is not AI; it answers from a fixed set of topics." },
   { id: "azure", q: "Does it work with Azure?", keys: ["azure", "subscription", "microsoft cloud"],
     a: () => "Yes. On Azure, New project creates a resource group with org, env and app tags, registers resource providers and creates a managed identity. Live uses your Microsoft sign-in." },
   { id: "signout", q: "How do I sign out?", keys: ["sign out", "log out", "logout", "signout"],

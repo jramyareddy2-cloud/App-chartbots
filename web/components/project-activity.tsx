@@ -25,7 +25,7 @@ export function ProjectActivity() {
   const needle = q.trim().toLowerCase();
   const rows = (log ?? []).filter((p) =>
     (mode === "all" || p.mode === mode) &&
-    (!needle || [p.project_id, p.name, p.user, p.google, orgLabel(p.org), p.env, p.app].some((v) => v?.toLowerCase().includes(needle))));
+    (!needle || [p.project_id, p.name, p.user, p.google, p.microsoft, orgLabel(p.org), p.env, p.app].some((v) => v?.toLowerCase().includes(needle))));
   const SHOW = 8;
   const shownRows = all ? rows : rows.slice(0, SHOW);
 
@@ -101,6 +101,7 @@ export function ProjectActivity() {
               <TableCell>
                 <span className="inline-flex items-center gap-1.5"><UserRound className="size-3.5 text-muted-foreground" aria-hidden />{p.user}</span>
                 {p.google && <span className="block text-xs text-muted-foreground">Google: {p.google}</span>}
+                {p.microsoft && <span className="block text-xs text-muted-foreground">Microsoft: {p.microsoft}</span>}
               </TableCell>
             </TableRow>
           ))}

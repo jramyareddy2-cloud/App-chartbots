@@ -28,7 +28,7 @@ function Footer({ className }: { className?: string }) {
 
 const POINTS = [
   { icon: Cloud, text: "Google Cloud and Azure from one console" },
-  { icon: Sparkles, text: "Claude plans provisioning and second-opinions incidents" },
+  { icon: Sparkles, text: "Advanced AI plans provisioning and second-opinions incidents" },
   { icon: Wrench, text: "Scripted runbooks fix issues the same way every time" },
   { icon: ShieldCheck, text: "Safe by default: every plan stops for your review" },
 ];
@@ -90,7 +90,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
                 <span className="rca-ping absolute inline-flex size-full rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
               </span>
-              Google Cloud · Azure · Claude
+              Google Cloud · Azure · Advanced AI
             </span>
             <h2 className="text-[28px] font-semibold tracking-tight">{signup ? "Create an account" : forgot ? "Reset your password" : "Welcome"}</h2>
             <p className="text-muted-foreground">{signup ? "Request access to the cloud operations console." : forgot ? "We'll ask an administrator to set a new one for you." : "Sign in to your cloud operations console."}</p>

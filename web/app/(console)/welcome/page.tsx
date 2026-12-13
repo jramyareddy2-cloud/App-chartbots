@@ -23,11 +23,11 @@ const FEATURES = [
   },
   {
     icon: Rocket, name: "Provision", href: "/provision", lede: "Create safely, from a blank project to a new workload.",
-    points: ["New project: org → env → app → project, with a live run screen", "Maintenance request: describe what you need, Claude drafts the plan", "Terraform, cost estimate, SRE report, then STOP"],
+    points: ["New project: org → env → app → project, with a live run screen", "Maintenance request: describe what you need, the planner drafts the plan", "Terraform, cost estimate, SRE report, then STOP"],
   },
   {
     icon: Stethoscope, name: "Troubleshoot", href: "/troubleshoot", lede: "Runbooks that fix issues the same way every time.",
-    points: ["9 scripted runbooks: disks, pods, databases, network, deploys, quota", "Step-by-step progress; you choose the fix, a verify step confirms it", "A postmortem draft, and Claude for a second opinion"],
+    points: ["9 scripted runbooks: disks, pods, databases, network, deploys, quota", "Step-by-step progress; you choose the fix, a verify step confirms it", "A postmortem draft, and the Advanced AI for a second opinion"],
   },
   {
     icon: Activity, name: "Activity", href: "/activity", lede: "Every change, in order.",
@@ -43,7 +43,7 @@ const ADMIN = [
 
 const STEPS = [
   { icon: MessageSquareText, title: "Describe it", text: "Ask in plain English, for example \"a small staging Postgres for the orders service\", or pick an incident." },
-  { icon: Sparkles, title: "Review the plan", text: "Claude answers with an editable screen, not a wall of text: size, region, cost and quota update as you change it." },
+  { icon: Sparkles, title: "Review the plan", text: "The planner answers with an editable screen, not a wall of text: size, region, cost and quota update as you change it." },
   { icon: ShieldCheck, title: "Run it safely", text: "Dry run by default. Real projects get Terraform to review and a STOP before anything is applied." },
 ];
 
@@ -82,7 +82,7 @@ export default async function WelcomePage() {
               One AI. Multiple clouds. Smarter operations.
             </h1>
             <p className="max-w-xl text-lg text-slate-300">
-              R-Cloud-AI is one console for Google Cloud and Azure. Claude plans provisioning with you, scripted runbooks fix incidents the same way every time, and every workflow stops for your review before anything changes.
+              R-Cloud-AI is one console for Google Cloud and Azure. An AI planner works out provisioning with you, scripted runbooks fix incidents the same way every time, and every workflow stops for your review before anything changes.
             </p>
             <div className="flex flex-wrap gap-3">
               <Link href={cta.href} className="inline-flex h-11 items-center gap-2 rounded-md bg-primary px-5 text-base font-medium text-primary-foreground hover:bg-primary/90">
@@ -156,7 +156,7 @@ export default async function WelcomePage() {
           <div className="rounded-xl border border-primary/25 bg-primary/5 p-6">
             <div className="flex items-center gap-2 text-primary"><Sparkles className="size-5" aria-hidden /><h3 className="font-semibold">Live AI workflow for provisioning</h3></div>
             <p className="mt-3 text-[15px] text-muted-foreground">
-              Claude, through Google ADK, reads the estate and answers in A2UI: an interactive plan you edit, with cost and quota checked as you go. On a real project it writes Terraform for review.
+              The Advanced planner, built on Claude and Google ADK, reads the estate and answers in A2UI: an interactive plan you edit, with cost and quota checked as you go. On a real project it writes Terraform for review.
             </p>
           </div>
           <div className="rounded-xl border bg-card p-6">

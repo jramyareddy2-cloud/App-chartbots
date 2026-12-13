@@ -45,6 +45,7 @@ export async function middleware(req: NextRequest) {
   headers.delete("x-cloud-gcp");
   headers.delete("x-cloud-azure");
   headers.delete("x-cloud-gcp-who");
+  headers.delete("x-cloud-azure-who");
   if (pathname.startsWith("/api/") && process.env.API_SHARED_KEY) headers.set("x-rca-key", process.env.API_SHARED_KEY);
   if (pathname.startsWith("/api/")) {
     // The person's own cloud sign-in (Live mode), decrypted from its cookie and passed to the API.
@@ -55,7 +56,10 @@ export async function middleware(req: NextRequest) {
       // Which Google account the run uses, for the Activity record.
       headers.set("x-cloud-gcp-who", `${gcp.who}${gcp.shared ? " (shared connection)" : ""}`.slice(0, 160));
     }
-    if (az) headers.set("x-cloud-azure", az.t);
+    if (az) {
+      headers.set("x-cloud-azure", az.t);
+      headers.set("x-cloud-azure-who", `${az.who}${az.shared ? " (shared connection)" : ""}`.slice(0, 160));
+    }
   }
   headers.set("x-rca-user", session.email);
   // Projects are always labelled with the site administrator as owner, whoever runs them.

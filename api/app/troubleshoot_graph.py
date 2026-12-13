@@ -141,7 +141,7 @@ async def render(state: RBState) -> RBState:
         elif not st.get("verify"):
             comps.append(A.button("go", "Next step", "next", primary=True))
             btns.append("go")
-        comps.append(A.button("esc", "Ask Claude to look", "escalate"))
+        comps.append(A.button("esc", "Ask the Advanced AI to look", "escalate"))
         btns.append("esc")
         comps.append(A.row("btns", btns))
         kids.append("btns")

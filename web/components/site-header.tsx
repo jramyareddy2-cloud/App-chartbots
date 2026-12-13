@@ -42,7 +42,7 @@ function StatusList({ compact = false, mode }: { compact?: boolean; mode: { valu
       tone: error ? "bad" : health?.claude ? "ok" : "warn",
     },
     { label: "Cloud mode", ...mode },
-    { label: "Data store", value: health?.persistent_store ? "Redis (persistent)" : "In memory", tone: "neutral" },
+    { label: "Data store", value: error ? "Unavailable" : !health ? "Connecting" : health.persistent_store ? "Redis (persistent)" : "In memory", tone: "neutral" },
   ];
   if (compact)
     return (

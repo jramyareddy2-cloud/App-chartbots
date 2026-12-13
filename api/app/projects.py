@@ -429,7 +429,8 @@ async def run_step(s: dict, step: str, ctx: dict, live: bool) -> dict:
                                  "org": s["org"], "org_id": s["org_id"], "env": s["env"], "app": s["app"], "region": s["region"],
                                  "mode": ctx["mode"], "parent": ctx.get("parent"), "number": ctx.get("project_number"),
                                  "identity": s["identity"], "user": USER.get().get("email") or "unknown",
-                                 **({"google": USER.get().get("google")} if ctx["mode"] == "live" and s["cloud"] == "gcp" and USER.get().get("google") else {})})
+                                 **({"google": USER.get().get("google")} if ctx["mode"] == "live" and s["cloud"] == "gcp" and USER.get().get("google") else {}),
+                                 **({"microsoft": USER.get().get("microsoft")} if ctx["mode"] == "live" and s["cloud"] == "azure" and USER.get().get("microsoft") else {})})
     return out
 
 

@@ -3,7 +3,7 @@ import { SESSION_COOKIE, verifySession } from "@/lib/session";
 import { CLOUD_COOKIE, STATE_COOKIE, configured, idTokenName, isCloud, provider, seal, unseal } from "@/lib/cloud-auth";
 import { callbackPage, origin } from "../shared";
 import { isAdmin } from "@/lib/users";
-import { saveShared } from "@/lib/shared-cloud";
+import { SHARED_LABEL, saveShared, sharedScope } from "@/lib/shared-cloud";
 
 interface State { cloud: string; state: string; verifier: string; exp: number; shared?: boolean; }
 
@@ -37,7 +37,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ cloud: stri
       client_id: p.clientId!,
       client_secret: p.clientSecret!,
       code_verifier: st.verifier,
-      ...(cloud === "azure" ? { scope: p.scope } : {}),
+      ...(cloud === "azure" ? { scope: st.shared ? sharedScope(cloud) : p.scope } : {}),
     }),
     cache: "no-store",
   });
@@ -48,14 +48,16 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ cloud: stri
   const who = idTokenName(d.id_token) || "your account";
   const exp = Date.now() + Math.max(300, Math.min(Number(d.expires_in) || 3600, 3600)) * 1000;
   if (st.shared) {
-    if (!isAdmin(me.email)) return clear(callbackPage(cloud, false, "Only an administrator can connect the shared Google Cloud account.", 403));
+    if (!isAdmin(me.email)) return clear(callbackPage(cloud, false, `Only an administrator can connect the shared ${SHARED_LABEL[cloud].cloud} account.`, 403));
     if (!d.refresh_token) {
-      return clear(callbackPage(cloud, false, "Google didn't grant long-lived access. Remove R-Cloud-AI under your Google Account → Security → Third-party connections, then connect again.", 400));
+      return clear(callbackPage(cloud, false, cloud === "gcp"
+        ? "Google didn't grant long-lived access. Remove R-Cloud-AI under your Google Account → Security → Third-party connections, then connect again."
+        : "Microsoft didn't grant long-lived access. Check that the app registration allows offline_access, then connect again.", 400));
     }
-    await saveShared({ rt: d.refresh_token, who, by: me.email, at: Date.now() });
+    await saveShared(cloud, { rt: d.refresh_token, who, by: me.email, at: Date.now() });
   }
   const res = clear(callbackPage(cloud, true, st.shared
-    ? `Shared Google Cloud connection saved: ${who}. Entitled people can now run Live as this account. You can close this window.`
+    ? `Shared ${SHARED_LABEL[cloud].cloud} connection saved: ${who}. Entitled people can now run Live as this account. You can close this window.`
     : `Connected to ${label} as ${who}. You can close this window.`));
   res.cookies.set(CLOUD_COOKIE[cloud], await seal({ t: d.access_token, exp, who, ...(st.shared ? { shared: true } : {}) }), {
     httpOnly: true, secure: req.nextUrl.protocol === "https:", sameSite: "lax", path: "/", maxAge: Math.floor((exp - Date.now()) / 1000),

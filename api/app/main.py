@@ -47,6 +47,7 @@ async def require_site_key(request, call_next):
                        "azure": request.headers.get("x-cloud-azure") or None,
                        "email": (request.headers.get("x-rca-user") or "").strip().lower()[:120] or None,
                        "google": (request.headers.get("x-cloud-gcp-who") or "").strip()[:160] or None,
+                       "microsoft": (request.headers.get("x-cloud-azure-who") or "").strip()[:160] or None,
                        "owner": (request.headers.get("x-rca-owner") or "").strip().lower()[:120] or None,
                        "admin": request.headers.get("x-rca-admin") == "1"})
     return await call_next(request)
@@ -162,11 +163,11 @@ async def agent_turn(body: AgentTurn) -> dict:
         try:
             return {"mode": "claude", **await agent.turn(body.message, [t.model_dump() for t in body.history], res, tgt)}
         except agent.AgentError as e:
-            fallback_note = f"Claude could not answer ({e}). The local planner answered instead."
+            fallback_note = f"The Advanced planner could not answer ({e}). The built-in planner answered instead."
         except Exception as e:  # noqa: BLE001 - surface any SDK/ADK failure, then fall back
-            fallback_note = f"Claude could not answer ({type(e).__name__}). The local planner answered instead."
+            fallback_note = f"The Advanced planner could not answer ({type(e).__name__}). The built-in planner answered instead."
     else:
-        fallback_note = "Claude is not configured on the server (set ANTHROPIC_API_KEY), so the local planner answered."
+        fallback_note = "The Advanced planner is not set up on the server, so the built-in planner answered."
     pool = [] if tgt else res
     p = provision.local_plan(body.message, pool, tgt)
     return {"mode": "local", "note": fallback_note, "say": f'Plan for {p["spec"]["name"]} is ready. Edit anything, then press Provision.',
@@ -214,7 +215,7 @@ async def rb_diagnose(body: RBAct) -> dict:
     if not r:
         raise HTTPException(404, "No such resource")
     if not agent.configured():
-        raise HTTPException(503, "Claude is not configured on the server (set ANTHROPIC_API_KEY)")
+        raise HTTPException(503, "The Advanced AI is not set up on the server.")
     d = DEFS.get(state.get("rb") or (r.get("incident") or {}).get("rb", ""))
     ctx = {"resource": {k: r[k] for k in ("cloud", "kind", "name", "region", "size", "count", "env", "status")},
            "incident": d["title"] if d else None, "severity": d["sev"] if d else None, "symptom": d["symptom"](r) if d else None,
@@ -223,7 +224,7 @@ async def rb_diagnose(body: RBAct) -> dict:
     try:
         return await agent.diagnose(ctx)
     except Exception as e:  # noqa: BLE001
-        raise HTTPException(502, f"Claude could not review this incident ({type(e).__name__})") from e
+        raise HTTPException(502, f"The Advanced AI could not review this incident ({type(e).__name__})") from e
 
 
 # ---------------------------------------------------------------- blank projects (zero cost)
@@ -328,7 +329,7 @@ async def project_report(body: ProjectReport) -> dict:
         try:
             summary = await agent.summarize_report(s, projects.findings(s, body.ctx))
         except Exception as e:  # noqa: BLE001 - the deterministic report stands on its own
-            note = f"Claude could not summarize ({type(e).__name__}); showing the scripted summary."
+            note = f"The Advanced AI could not summarize ({type(e).__name__}); showing the scripted summary."
     out = projects.build_report(s, body.ctx, summary)
     return {**out, "by": "claude" if summary else "rules", "note": note}
 

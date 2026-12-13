@@ -190,11 +190,11 @@ export function NewProject() {
   const [ent, setEnt] = React.useState<(Entitlement & { admin: boolean; any: boolean }) | null>(null);
   React.useEffect(() => { api.myEntitlements().then(setEnt).catch(() => setEnt(null)); }, []);
   const [orgErr, setOrgErr] = React.useState<string | null>(null);
-  const [shared, setShared] = React.useState<SharedCloud | null>(null);
+  const [sharedAll, setShared] = React.useState<Partial<Record<Cloud, SharedCloud | null>>>({});
   const loadSignin = React.useCallback(async () => {
-    const [st, o, sh] = await Promise.all([api.cloudStatus().catch(() => null), api.projectOptions().catch(() => null), api.sharedCloud().catch(() => null)]);
+    const [st, o, sh] = await Promise.all([api.cloudStatus().catch(() => null), api.projectOptions().catch(() => null), Promise.all([api.sharedCloud("gcp").catch(() => null), api.sharedCloud("azure").catch(() => null)])]);
     if (st) setSignin(st);
-    setShared(sh);
+    setShared({ gcp: sh[0], azure: sh[1] });
     if (o) setOpts(o);
     return st;
   }, []);
@@ -258,16 +258,18 @@ export function NewProject() {
     : spec.cloud === "azure" ? ent.azure
     : spec.org_id ? entitledOrg(spec.org_id)
     : spec.org === "no-org" ? ent.no_org : null;
-  // The shared Google Cloud connection, when an administrator set one up and you have a Google Cloud entitlement.
-  const sharedReady = spec.cloud === "gcp" && !!shared?.connected && shared.can_use;
+  // The shared connection for this cloud, when an administrator set one up and you're entitled to that cloud.
+  const shared = sharedAll[spec.cloud] ?? null;
+  const sharedReady = !!shared?.connected && !!shared.can_use;
+  const account = spec.cloud === "gcp" ? "Google" : "Microsoft";
   async function runAsShared(forWhat: "live" | "orgs" = "live") {
     signinFor.current = forWhat;
     setSigningIn(true);
     try {
-      const r = await api.sharedCloudUse();
+      const r = await api.sharedCloudUse(spec.cloud);
       await loadSignin();
       if (forWhat === "live") setMode("live");
-      toast.success(`Using the shared Google Cloud connection: ${r.who}.`);
+      toast.success(`Using the shared ${cloudName} connection: ${r.who}.`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not use the shared connection.");
     } finally {
@@ -407,7 +409,7 @@ export function NewProject() {
             const rep = await api.projectReport(sp, ctx);
             setReport(rep);
             setSurfaces(apply({}, [...rep.report, ...rep.remediation]).surfaces);
-            update("report", { status: "done", t1: Date.now(), res: { status: "done", summary: `${rep.passes} pass, ${rep.warns} to fix${rep.by === "claude" ? " · summarized by Claude" : ""}.`, details: [], ctx } });
+            update("report", { status: "done", t1: Date.now(), res: { status: "done", summary: `${rep.passes} pass, ${rep.warns} to fix${rep.by === "claude" ? " · summarized by the Advanced AI" : ""}.`, details: [], ctx } });
           } else {
             update("remediation", { status: "done", t1: Date.now(), res: { status: "done", summary: "Plan written. Nothing applied.", details: [], ctx } });
           }
@@ -479,9 +481,9 @@ export function NewProject() {
       const rep = await api.projectReport(ranSpec.spec, runRef.current?.ctx ?? {}, true);
       setReport(rep);
       setSurfaces(apply({}, [...rep.report, ...rep.remediation]).surfaces);
-      if (rep.by === "claude") toast.success("Claude wrote the summary.");
+      if (rep.by === "claude") toast.success("The Advanced AI wrote the summary.");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Claude couldn't summarize.");
+      toast.error(e instanceof Error ? e.message : "The Advanced AI couldn't summarize.");
     } finally { setAiBusy(false); }
   }
 
@@ -726,26 +728,26 @@ export function NewProject() {
                     <p className="text-xs text-muted-foreground">Nothing is applied: no Terraform apply, no VMs, no GKE or AKS.</p>
                   </div>
                   <div className="space-y-3">
-            <Field label="Mode" hint={connected ? `Live makes real API calls in ${cloudName} as ${me?.who}.` : sharedReady ? `Live uses the shared Google Cloud connection (${shared?.who}), set up by an administrator.` : `Live opens a ${cloudName} sign-in window. The run then uses your own account.`}>
+            <Field label="Mode" hint={connected ? `Live makes real API calls in ${cloudName} as ${me?.who}.` : sharedReady ? `Live uses the shared ${cloudName} connection (${shared?.who}), set up by an administrator.` : `Live opens a ${cloudName} sign-in window. The run then uses your own account.`}>
               <div className="flex flex-wrap gap-2">
                 <Chip on={mode === "dry"} onClick={() => setMode("dry")} disabled={running}>Dry run</Chip>
                 <Chip on={mode === "live"} onClick={() => chooseLive("live")} disabled={running}>
-                  {signingIn ? "Waiting for sign-in… (click to reopen)" : connected ? "Live" : sharedReady ? "Live · shared Google connection" : `Live · sign in to ${spec.cloud === "gcp" ? "Google" : "Microsoft"}`}
+                  {signingIn ? "Waiting for sign-in… (click to reopen)" : connected ? "Live" : sharedReady ? `Live · shared ${account} connection` : `Live · sign in to ${spec.cloud === "gcp" ? "Google" : "Microsoft"}`}
                 </Chip>
               </div>
             </Field>
             {connected && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm">
-                <span><span className="font-medium">{me?.shared ? "Shared Google Cloud connection" : `Signed in to ${cloudName}`}</span> as {me?.who}
-                  {me?.shared && <span className="block text-xs text-muted-foreground">Projects are created by this Google account and appear in its console. Activity records you as the person who ran it.</span>}
+                <span><span className="font-medium">{me?.shared ? `Shared ${cloudName} connection` : `Signed in to ${cloudName}`}</span> as {me?.who}
+                  {me?.shared && <span className="block text-xs text-muted-foreground">Projects are created by this {account} account and appear in its console. Activity records you as the person who ran it.</span>}
                 </span>
                 <Button type="button" size="sm" variant="ghost" onClick={signOutCloud} disabled={running}>{me?.shared ? "Stop using it" : `Sign out of ${spec.cloud === "gcp" ? "Google" : "Microsoft"}`}</Button>
               </div>
             )}
             {!connected && sharedReady && me?.configured && (
               <p className="text-xs text-muted-foreground">
-                Prefer your own Google account?{" "}
-                <button type="button" className="font-medium text-primary underline-offset-2 hover:underline" onClick={() => signInOwn("live")} disabled={running}>Sign in with my own Google account</button>
+                Prefer your own {account} account?{" "}
+                <button type="button" className="font-medium text-primary underline-offset-2 hover:underline" onClick={() => signInOwn("live")} disabled={running}>Sign in with my own {account} account</button>
               </p>
             )}
             {mode === "live" && entitled === false && (
@@ -917,9 +919,9 @@ export function NewProject() {
               <TabsContent value="report" className="space-y-2">
                 {report && ranSpec && report.by !== "claude" && aiOn && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
-                    <span className="text-muted-foreground">Scripted summary. Want Claude to write one? It uses your Anthropic API credit.</span>
+                    <span className="text-muted-foreground">Scripted summary. Want the Advanced AI to write a fuller one?</span>
                     <Button type="button" size="sm" variant="outline" disabled={aiBusy} onClick={summarizeWithClaude}>
-                      {aiBusy ? <Loader2 className="animate-spin" /> : <Sparkles />} Summarize with Claude
+                      {aiBusy ? <Loader2 className="animate-spin" /> : <Sparkles />} Summarize with Advanced AI
                     </Button>
                   </div>
                 )}
