@@ -395,10 +395,9 @@ export function NewProject() {
     const steps = opts.steps[sp.cloud];
     const update = (id: string, patch: Partial<Row>) => setRows((r) => r && r.map((x) => (x.id === id ? { ...x, ...patch } : x)));
     setRunMode(runMode); setCreated(null);
-    if (runMode === "dry") setDryOpen(true);
+    setDryOpen(true);
     if (from === 0) {
       setRows(steps.map((s) => ({ id: s.id, label: s.label, status: "wait" })));
-      if (runMode === "live") setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
     } else {
       setRows((r) => r && r.map((x, i) => (i >= from ? { id: x.id, label: x.label, status: "wait" } : x)));
     }
@@ -838,27 +837,24 @@ export function NewProject() {
         </div>
       </div>
 
-      {rows && runMode === "dry" && !dryOpen && (
+      {rows && !dryOpen && (
         <div className="rca-ts-in flex flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3 text-sm">
           <span className={cn("grid size-7 place-items-center rounded-full", runOk ? "bg-success/15 text-success" : "bg-muted text-muted-foreground")}>{runOk ? <Check className="size-4" /> : <ListChecks className="size-4" />}</span>
-          <span className="flex-1">Last dry run: <b>{spec.project_id || spec.display_name}</b>{runOk ? " passed" : running ? " is running" : " didn't finish"}.</span>
-          <Button size="sm" variant="outline" onClick={() => setDryOpen(true)}>View dry run</Button>
+          <span className="flex-1">{runMode === "live" ? "Live run" : "Last dry run"}: <b>{spec.project_id || spec.display_name}</b>{running ? " is running" : runOk ? (runMode === "live" ? " was created" : " passed") : " didn't finish"}.</span>
+          <Button size="sm" variant="outline" onClick={() => setDryOpen(true)}>{runMode === "live" ? "View live run" : "View dry run"}</Button>
         </div>
       )}
-      {rows && (runMode !== "dry" || dryOpen) && (
-      <RunShell modal={runMode === "dry"} title={`Dry run · ${spec.project_id || spec.display_name}`} running={running} ok={runOk}
+      {rows && dryOpen && (
+      <RunShell modal live={runMode === "live"} title={`${runMode === "live" ? "Live run" : "Dry run"} · ${spec.project_id || spec.display_name}`} running={running} ok={runOk}
+        pausedIdx={pausedAt ? rows.findIndex((r) => r.id === pausedAt) : -1} failedIdx={failedIdx} cancelling={cancelling}
+        stepMode={stepMode} onStepMode={setStepMode} onResume={resume} onRetry={() => failedIdx !== null && retryFrom(failedIdx)}
+        consoleUrl={spec.cloud === "gcp" ? `https://console.cloud.google.com/home/dashboard?project=${encodeURIComponent(spec.project_id)}` : "https://portal.azure.com/#browse/resourcegroups"}
         onStop={stopRun} path={`${CLOUD_LABEL[spec.cloud]} · ${orgLabel(spec.org)} / ${spec.env} / ${spec.app}`}
         rows={rows} elapsed={runT ? (runT.t1 ?? now) - runT.t0 : 0} checks={report ? { pass: report.passes, fix: report.warns } : null}
         name={spec.project_id || spec.display_name} container={container} onClose={() => setDryOpen(false)}
         onLive={() => { setDryOpen(false); setStep(WIZ.length - 1); chooseLive("live"); }}>
         <section ref={resultsRef} aria-label="Run" className="grid scroll-mt-6 gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] [&>*]:min-w-0">
           <div className="space-y-4">
-            {runMode !== "dry" && <RunHeader
-              title={`${(runRef.current?.mode ?? mode) === "live" ? "Live run" : "Dry run"}: ${spec.project_id}`}
-              rows={rows} running={running} paused={!!pausedAt} cancelling={cancelling}
-              elapsed={runT ? (runT.t1 ?? now) - runT.t0 : 0}
-              stepMode={stepMode} onStepMode={setStepMode} onStop={stopRun}
-            />}
             <RunDiagram spec={spec} rows={rows} ctx={runCtx} live={(runRef.current?.mode ?? mode) === "live"} />
             <ol className="divide-y border bg-card" aria-live="polite">
               {rows.map((r, i) => (
@@ -992,49 +988,6 @@ export function NewProject() {
 }
 
 /* Progress bar, clock, current step and the run controls shown above the step list. */
-function RunHeader({ title, rows, running, paused, cancelling, elapsed, stepMode, onStepMode, onStop }: {
-  title: string; rows: Row[]; running: boolean; paused: boolean; cancelling: boolean; elapsed: number;
-  stepMode: boolean; onStepMode: (v: boolean) => void; onStop: () => void;
-}) {
-  const finished = rows.filter((r) => ["done", "warn", "skipped", "failed"].includes(r.status)).length;
-  const failed = rows.some((r) => r.status === "failed");
-  const cur = rows.findIndex((r) => r.status === "run" || r.status === "pending");
-  const pct = Math.round((finished / Math.max(1, rows.length)) * 100);
-  const state = cancelling ? "Stopping after this step…" : paused ? "Paused" : running ? (cur >= 0 ? `Step ${cur + 1} of ${rows.length}: ${rows[cur].label}` : "Starting…")
-    : failed ? "Stopped at a failed step" : rows.some((r) => r.status === "skipped" && r.res?.summary?.startsWith("Not run: you stopped")) ? "Stopped by you" : "Finished";
-  return (
-    <div className="space-y-3 rounded-xl border bg-card p-4 shadow-sm">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="truncate text-lg font-semibold">{title}</h2>
-          <p className={cn("text-sm", failed && !running ? "text-brick" : "text-muted-foreground")} aria-live="polite">{state}</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className="text-right">
-            <span className="block text-xl font-semibold tabular-nums">{fmtDur(elapsed)}</span>
-            <span className="block text-xs text-muted-foreground">elapsed</span>
-          </span>
-          {running && (
-            <Button type="button" size="sm" variant="outline" onClick={onStop} disabled={cancelling} className="border-brick/40 text-brick hover:bg-brick/10">
-              <OctagonX /> {cancelling ? "Stopping…" : "Stop"}
-            </Button>
-          )}
-        </div>
-      </div>
-      <div className="space-y-1">
-        <div className="flex h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Run progress">
-          <div className={cn("h-full rounded-full transition-all duration-500", failed ? "bg-brick" : "bg-gradient-to-r from-blue-600 to-cyan-500")} style={{ width: `${pct}%` }} />
-        </div>
-        <div className="flex justify-between text-xs text-muted-foreground tabular-nums"><span>{finished} of {rows.length} steps</span><span>{pct}%</span></div>
-      </div>
-      <label className="flex items-center gap-2 text-sm">
-        <Switch checked={stepMode} onCheckedChange={onStepMode} aria-label="Step by step" />
-        <span>Step by step <span className="text-muted-foreground">: pause after each step</span></span>
-      </label>
-    </div>
-  );
-}
-
 /* org → env → app → project, lighting up as the run finds or creates each level. */
 function RunDiagram({ spec, rows, ctx, live }: { spec: ProjectSpec; rows: Row[]; ctx: Record<string, unknown>; live: boolean }) {
   const st = (id: string) => rows.find((r) => r.id === id)?.status ?? "wait";
@@ -1100,10 +1053,14 @@ function RunDiagram({ spec, rows, ctx, live }: { spec: ProjectSpec; rows: Row[];
    can't trap it inside the content area). Header, a live progress panel with every step named,
    the details in a scrolling body, and the actions in a footer that stays put.
    A live run stays on the page (it can pause, stop and retry), so the shell is just a wrapper then. */
-function RunShell({ modal, title, running, ok, name, container, onClose, onLive, onStop, children, rows, elapsed, checks, path }: {
-  modal: boolean; title: string; running: boolean; ok: boolean; name: string; container: string; onClose: () => void; onLive: () => void; onStop: () => void; children: React.ReactNode;
+function RunShell({ modal, live = false, title, running, ok, name, container, onClose, onLive, onStop, children, rows, elapsed, checks, path,
+  pausedIdx = -1, failedIdx = null, cancelling = false, stepMode = false, onStepMode, onResume, onRetry, consoleUrl }: {
+  modal: boolean; live?: boolean; title: string; running: boolean; ok: boolean; name: string; container: string; onClose: () => void; onLive: () => void; onStop: () => void; children: React.ReactNode;
   rows: Row[]; elapsed: number; checks: { pass: number; fix: number } | null; path: string;
+  pausedIdx?: number; failedIdx?: number | null; cancelling?: boolean; stepMode?: boolean; onStepMode?: (v: boolean) => void;
+  onResume?: (go: boolean) => void; onRetry?: () => void; consoleUrl?: string;
 }) {
+  const cloudName = container === "project" ? "Google Cloud" : "Azure";
   const closeRef = React.useRef<HTMLButtonElement>(null);
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
@@ -1133,9 +1090,19 @@ function RunShell({ modal, title, running, ok, name, container, onClose, onLive,
             <h2 id="dry-h" className="truncate font-semibold">{title}</h2>
             <p className="truncate text-xs text-muted-foreground">{path}</p>
           </div>
-          <span className="hidden items-center gap-1.5 rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium text-muted-foreground sm:inline-flex">
-            <Eye className="size-3.5" aria-hidden />Rehearsal · nothing is created
-          </span>
+          {live ? (
+            <span className="hidden items-center gap-2 rounded-full border border-brick/30 bg-brick/10 px-2.5 py-1 text-xs font-semibold text-brick sm:inline-flex">
+              <span className="relative flex size-2" aria-hidden>
+                {running && <span className="absolute inline-flex size-full animate-ping rounded-full bg-brick opacity-60" />}
+                <span className="relative inline-flex size-2 rounded-full bg-brick" />
+              </span>
+              LIVE · real changes in {cloudName}
+            </span>
+          ) : (
+            <span className="hidden items-center gap-1.5 rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium text-muted-foreground sm:inline-flex">
+              <Eye className="size-3.5" aria-hidden />Rehearsal · nothing is created
+            </span>
+          )}
           <button ref={closeRef} type="button" onClick={onClose} aria-label="Close and go back to the form"
             className="grid size-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none">
             <X className="size-4" />
@@ -1144,10 +1111,10 @@ function RunShell({ modal, title, running, ok, name, container, onClose, onLive,
 
         {/* Body: progress panel, then the details */}
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <DryHero rows={rows} running={running} ok={ok} name={name} container={container} elapsed={elapsed} checks={checks} />
-          {finished && (
+          <DryHero rows={rows} running={running} ok={ok} name={name} container={container} elapsed={elapsed} checks={checks} live={live} paused={pausedIdx >= 0} cancelling={cancelling} />
+          {(finished || live) && (
             <div className="rca-ts-in border-t px-4 py-5 sm:px-6">
-              <p className="mb-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Step results, structure and reports</p>
+              <p className="mb-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase">{live && !finished ? `What ${cloudName} has answered so far` : "Step results, structure and reports"}</p>
               {children}
             </div>
           )}
@@ -1155,17 +1122,54 @@ function RunShell({ modal, title, running, ok, name, container, onClose, onLive,
 
         {/* Footer */}
         <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t bg-card px-5 py-3">
-          <p className="min-w-0 flex-1 text-sm text-muted-foreground" aria-live="polite">
-            {!finished ? <>Checking every step. Nothing is created in {container === "project" ? "Google Cloud" : "Azure"}.</>
-              : ok ? <>Ready. <b className="text-foreground">Create it live</b> runs the same steps for real.</>
-              : <>Fix the step that stopped, then run the dry run again.</>}
-          </p>
-          {!finished ? (
-            <Button variant="outline" onClick={onStop}><OctagonX className="size-4" />Stop</Button>
+          {live ? (
+            <>
+              <p className="min-w-0 flex-1 text-sm text-muted-foreground" aria-live="polite">
+                {cancelling ? <>Stopping after this step…</>
+                  : pausedIdx >= 0 ? <><b className="text-foreground">Paused after step {pausedIdx + 1}.</b> Check the result, then continue.</>
+                  : !finished ? <>Making real calls to {cloudName}. You can close this window; the run keeps going.</>
+                  : ok ? <><b className="text-foreground">{name}</b> is created and stopped for review.</>
+                  : failedIdx !== null ? <>Finished steps are kept. Fix the cause, then retry.</>
+                  : <>The run stopped. Nothing after the last finished step was changed.</>}
+              </p>
+              {running && pausedIdx < 0 && onStepMode && (
+                <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <input type="checkbox" className="size-4 accent-primary" checked={stepMode} onChange={(e) => onStepMode(e.target.checked)} />
+                  Pause after each step
+                </label>
+              )}
+              {pausedIdx >= 0 ? (
+                <>
+                  <Button variant="outline" onClick={() => onResume?.(false)}>Stop here</Button>
+                  <Button onClick={() => onResume?.(true)}>Continue to step {pausedIdx + 2}<ChevronRight className="size-4" /></Button>
+                </>
+              ) : running ? (
+                <Button variant="outline" onClick={onStop} disabled={cancelling} className="border-brick/40 text-brick hover:bg-brick/10">
+                  {cancelling ? <Loader2 className="size-4 animate-spin" /> : <OctagonX className="size-4" />}{cancelling ? "Stopping…" : "Stop"}
+                </Button>
+              ) : (
+                <>
+                  <Button variant="outline" onClick={onClose}>Close</Button>
+                  {ok && consoleUrl && <a href={consoleUrl} target="_blank" rel="noreferrer" className={buttonVariants()}>Open in {container === "project" ? "Google Cloud console" : "Azure portal"} ↗</a>}
+                  {!ok && failedIdx !== null && onRetry && <Button onClick={onRetry}>Retry from step {failedIdx + 1}</Button>}
+                </>
+              )}
+            </>
           ) : (
             <>
-              <Button variant="outline" onClick={onClose}>Back to form</Button>
-              {ok && <Button onClick={onLive}>Create it live<ChevronRight className="size-4" /></Button>}
+              <p className="min-w-0 flex-1 text-sm text-muted-foreground" aria-live="polite">
+                {!finished ? <>Checking every step. Nothing is created in {cloudName}.</>
+                  : ok ? <>Ready. <b className="text-foreground">Create it live</b> runs the same steps for real.</>
+                  : <>Fix the step that stopped, then run the dry run again.</>}
+              </p>
+              {!finished ? (
+                <Button variant="outline" onClick={onStop}><OctagonX className="size-4" />Stop</Button>
+              ) : (
+                <>
+                  <Button variant="outline" onClick={onClose}>Back to form</Button>
+                  {ok && <Button onClick={onLive}>Create it live<ChevronRight className="size-4" /></Button>}
+                </>
+              )}
             </>
           )}
         </footer>
@@ -1237,12 +1241,14 @@ function CreatedDialog({ spec, number, onClose }: { spec: ProjectSpec; number: s
 /* The live part of the dry-run popup: a progress ring with the step being checked, and every step
    listed by name with its state. At the end: the result, time and SRE checks. Real step results
    only; the pacing just keeps each step on screen long enough to see. */
-function DryHero({ rows, running, ok, name, container, elapsed, checks }: {
+function DryHero({ rows, running, ok, name, container, elapsed, checks, live = false, paused = false, cancelling = false }: {
   rows: Row[]; running: boolean; ok: boolean; name: string; container: string; elapsed: number;
-  checks: { pass: number; fix: number } | null;
+  checks: { pass: number; fix: number } | null; live?: boolean; paused?: boolean; cancelling?: boolean;
 }) {
+  const cloudName = container === "project" ? "Google" : "Azure";
   const total = rows.length;
-  const done = rows.filter((r) => r.status === "done" || r.status === "warn" || r.status === "skipped").length;
+  const notRun = (r: Row) => r.status === "skipped" && !!r.res?.summary?.startsWith("Not run");
+  const done = rows.filter((r) => r.status === "done" || r.status === "warn" || (r.status === "skipped" && !notRun(r))).length;
   const cur = rows.find((r) => r.status === "run" || r.status === "pending");
   const failed = rows.find((r) => r.status === "failed");
   const pct = total ? done / total : 0;
@@ -1254,7 +1260,9 @@ function DryHero({ rows, running, ok, name, container, elapsed, checks }: {
     ["Steps", <><b>{done}</b><span className="text-muted-foreground"> / {total}</span></>],
     ["Time", fmtDur(elapsed)],
     ["SRE checks", checks ? <><b className="text-success">{checks.pass} pass</b><span className="text-muted-foreground"> · </span><b className="text-amber-600 dark:text-amber-400">{checks.fix} to fix</b></> : "—"],
-    ["Created", <b key="c" className="text-foreground">Nothing</b>],
+    ["Created", live
+      ? (finished && ok ? <b key="c" className="text-success">{name}</b> : <span key="c" className="text-muted-foreground">{finished ? "Not finished" : "In progress…"}</span>)
+      : <b key="c" className="text-foreground">Nothing</b>],
   ];
   return (
     <div className={cn("relative overflow-hidden px-5 py-6 transition-colors duration-500 sm:px-6", finished ? (ok ? "bg-success/[0.06]" : "bg-amber-500/[0.06]") : "bg-primary/[0.035]")}>
@@ -1267,7 +1275,7 @@ function DryHero({ rows, running, ok, name, container, elapsed, checks }: {
         {/* Left: ring + what's happening */}
         <div className="flex flex-col justify-center gap-5">
           <div className="flex items-center gap-5">
-            <div className="relative grid size-[96px] shrink-0 place-items-center" role="progressbar" aria-label="Dry run progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+            <div className="relative grid size-[96px] shrink-0 place-items-center" role="progressbar" aria-label={live ? "Live run progress" : "Dry run progress"} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
               <svg viewBox="0 0 80 80" className="absolute inset-0 -rotate-90" aria-hidden>
                 <circle cx="40" cy="40" r={R} fill="none" stroke="currentColor" strokeWidth="6" className="text-muted" />
                 <circle cx="40" cy="40" r={R} fill="none" stroke={tone} strokeWidth="6" strokeLinecap="round"
@@ -1279,21 +1287,25 @@ function DryHero({ rows, running, ok, name, container, elapsed, checks }: {
             <div className="min-w-0 flex-1" aria-live="polite">
               {!finished ? (
                 <>
-                  <p className="text-xs font-semibold tracking-wide text-primary uppercase">Step {Math.min(done + 1, total)} of {total}</p>
-                  <p key={cur?.id ?? rows[done]?.id} className="rca-ts-in mt-0.5 text-xl font-semibold">{cur?.label ?? rows[done]?.label ?? "Finishing…"}</p>
-                  <p className="mt-1 text-sm text-muted-foreground tabular-nums">{name} · {fmtDur(elapsed)}</p>
+                  <p className="text-xs font-semibold tracking-wide text-primary uppercase">
+                    {cancelling ? "Stopping…" : paused ? `Paused after step ${done}` : `${live ? "Live · " : ""}Step ${Math.min(done + 1, total)} of ${total}`}
+                  </p>
+                  <p key={cur?.id ?? rows[done]?.id} className="rca-ts-in mt-0.5 text-xl font-semibold">{paused ? `Next: ${rows[done]?.label ?? "finish"}` : cur?.label ?? rows[done]?.label ?? "Finishing…"}</p>
+                  <p className="mt-1 text-sm text-muted-foreground tabular-nums">
+                    {cur?.status === "pending" ? `Waiting for ${cloudName} · attempt ${cur.attempts ?? 1} · ` : `${name} · `}{fmtDur(elapsed)}
+                  </p>
                 </>
               ) : ok ? (
                 <>
-                  <p className="text-xs font-semibold tracking-wide text-success uppercase">Dry run passed</p>
-                  <p className="rca-ts-in mt-0.5 text-xl font-semibold">{name} is ready</p>
-                  <p className="mt-1 text-sm text-muted-foreground">Every step checked out. Create the {container} for real with Live.</p>
+                  <p className="text-xs font-semibold tracking-wide text-success uppercase">{live ? "Live run complete" : "Dry run passed"}</p>
+                  <p className="rca-ts-in mt-0.5 text-xl font-semibold">{live ? `${name} is created` : `${name} is ready`}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{live ? `Created in ${container === "project" ? "Google Cloud" : "Azure"} and stopped for review. Recorded on the Activity page.` : `Every step checked out. Create the ${container} for real with Live.`}</p>
                 </>
               ) : (
                 <>
-                  <p className="text-xs font-semibold tracking-wide text-amber-600 uppercase">Dry run stopped</p>
-                  <p className="rca-ts-in mt-0.5 text-xl font-semibold">{failed ? failed.label : "Not finished"}</p>
-                  <p className="mt-1 text-sm text-muted-foreground">Fix it in the form, then run the dry run again.</p>
+                  <p className="text-xs font-semibold tracking-wide text-amber-600 uppercase">{live ? "Live run stopped" : "Dry run stopped"}</p>
+                  <p className="rca-ts-in mt-0.5 text-xl font-semibold">{failed ? failed.label : live ? "Stopped before the end" : "Not finished"}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{live ? (failed ? "Steps that finished are kept. Retry picks up from here." : "Nothing after the last finished step was changed.") : "Fix it in the form, then run the dry run again."}</p>
                 </>
               )}
             </div>
@@ -1311,7 +1323,7 @@ function DryHero({ rows, running, ok, name, container, elapsed, checks }: {
         {/* Right: every step, named */}
         <ol className="grid content-start gap-1 rounded-xl border bg-card p-2 sm:grid-cols-2 lg:grid-cols-1" aria-label="Steps">
           {rows.map((r, i) => {
-            const st = r.status === "done" || r.status === "skipped" ? "ok" : r.status === "warn" ? "warn" : r.status === "failed" ? "bad" : r.status === "run" || r.status === "pending" ? "now" : "wait";
+            const st = notRun(r) ? "wait" : r.status === "done" || r.status === "skipped" ? "ok" : r.status === "warn" ? "warn" : r.status === "failed" ? "bad" : r.status === "run" || r.status === "pending" ? "now" : "wait";
             return (
               <li key={r.id} className={cn("flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors duration-300",
                 st === "now" && "bg-primary/10 font-medium text-foreground", st === "wait" && "text-muted-foreground")}>
