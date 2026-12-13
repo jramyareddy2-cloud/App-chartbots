@@ -291,6 +291,17 @@ async def project_tree() -> dict:
     return {"projects": await store.projects()}
 
 
+class NameCheck(BaseModel):
+    cloud: str = Field(pattern="^(gcp|azure)$")
+    name: str = Field(min_length=1, max_length=80)
+
+
+@app.post("/api/projects/name-check")
+async def project_name_check(body: NameCheck) -> dict:
+    """Whether a project or resource group name is already used, with the next free name."""
+    return await projects.name_check(body.cloud, body.name)
+
+
 @app.post("/api/projects/validate")
 async def project_validate(body: ProjectReport) -> dict:
     s = _spec(body.spec)

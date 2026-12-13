@@ -49,6 +49,8 @@ export const api = {
   sharedCloudUse: () => call<{ ok: boolean; who: string }>("/auth/cloud/shared", { method: "POST", body: JSON.stringify({ action: "use" }), headers: { "content-type": "application/json" } }),
   sharedCloudDisconnect: () => call<{ ok: boolean }>("/auth/cloud/shared", { method: "POST", body: JSON.stringify({ action: "disconnect" }), headers: { "content-type": "application/json" } }),
   cloudSignOut: (cloud: Cloud) => call<{ ok: boolean }>("/auth/cloud/status", { method: "POST", body: JSON.stringify({ cloud }), headers: { "content-type": "application/json" } }),
+  projectNameCheck: (cloud: Cloud, name: string) =>
+    post<{ name: string; taken: boolean; suggestion: string | null; checked_cloud: boolean }>("/api/projects/name-check", { cloud, name }),
   projectTree: () => call<{ projects: ProjectNode[] }>("/api/projects/tree"),
   projectLog: () => call<{ log: ProjectLogEntry[] }>("/api/projects/log"),
   myEntitlements: () => call<Entitlement & { admin: boolean; any: boolean }>("/api/entitlements/me"),

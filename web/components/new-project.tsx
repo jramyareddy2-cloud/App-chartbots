@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Check, ChevronRight, CircleSlash, CircleX, Eye, FileCode2, FolderPlus, FolderTree, KeyRound, ListChecks, Loader2, Network, OctagonX, PlugZap, Receipt, ShieldAlert, Sparkles, TriangleAlert, Wrench } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -148,6 +148,9 @@ export function NewProject() {
   const [mode, setMode] = React.useState<"dry" | "live">("dry");
   const [rows, setRows] = React.useState<Row[] | null>(null);
   const [running, setRunning] = React.useState(false);
+  const [runMode, setRunMode] = React.useState<"dry" | "live">("dry");
+  const [dryOpen, setDryOpen] = React.useState(false);
+  const [created, setCreated] = React.useState<{ spec: ProjectSpec; number: string } | null>(null);
   const [stopped, setStopped] = React.useState(false);
   const [tf, setTf] = React.useState<string | null>(null);
   const [cost, setCost] = React.useState<StepResult["cost"] | null>(null);
@@ -313,15 +316,32 @@ export function NewProject() {
     }, 300);
     return () => clearTimeout(t);
   }, [spec, step, running, ranSpec]);
-  const errs = problems(spec);
+  // Duplicate names: checked as you type; the next free name (…-002, …-003) is offered.
+  const [nameInfo, setNameInfo] = React.useState<{ name: string; taken: boolean; suggestion: string | null; checking?: boolean } | null>(null);
+  const baseErrs = problems(spec);
+  React.useEffect(() => {
+    const n = spec.display_name;
+    if (!n || baseErrs.display_name) { setNameInfo(null); return; }
+    setNameInfo((x) => (x && x.name === n ? x : { name: n, taken: false, suggestion: null, checking: true }));
+    const t = setTimeout(() => {
+      api.projectNameCheck(spec.cloud, n).then((r) => setNameInfo((x) => (x?.name === n ? { name: n, taken: r.taken, suggestion: r.suggestion } : x))).catch(() => setNameInfo(null));
+    }, 450);
+    return () => clearTimeout(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spec.display_name, spec.cloud, signin?.gcp.connected]);
+  const dupMsg = nameInfo?.taken && nameInfo.name === spec.display_name ? `${spec.display_name} already exists.${nameInfo.suggestion ? ` Try ${nameInfo.suggestion}.` : ""}` : null;
+  const errs = dupMsg ? { ...baseErrs, display_name: dupMsg } : baseErrs;
+  const runOk = !!rows && !running && rows.every((x) => x.status === "done" || x.status === "skipped") && !rows.some((x) => x.res?.summary?.startsWith("Not run"));
   const show = (k: string) => (tried || touched.has(k) ? errs[k] : undefined);
   const required = ["org", "env", "app", "display_name", "region", ...(spec.network ? ["cidr"] : [])];
   const done = required.filter((k) => !errs[k]).length;
   const pathReady = !errs.org && !errs.env && !errs.app;
   // A new name means a new project: forget any ID the server made for the old one.
   const setName = (v: string) => { setSpec((s) => ({ ...s, display_name: v, project_id: "", identity: "" })); setTouched((t) => new Set(t).add("display_name")); };
-  function suggest() {
-    setName(spec.cloud === "gcp" ? `${spec.app}-${spec.env}-001`.slice(0, 25).replace(/-+$/, "") : `rg-${spec.app}-${spec.env}`);
+  async function suggest() {
+    const first = spec.cloud === "gcp" ? `${spec.app}-${spec.env}-001`.slice(0, 25).replace(/-+$/, "") : `rg-${spec.app}-${spec.env}-001`;
+    const r = await api.projectNameCheck(spec.cloud, first).catch(() => null);
+    setName(r?.taken && r.suggestion ? r.suggestion : first);
   }
   const catalog = opts?.apis[spec.cloud] ?? [];
   const toggleApi = (id: string) => set("apis", spec.apis.includes(id) ? spec.apis.filter((a) => a !== id) : [...spec.apis, id]);
@@ -340,6 +360,11 @@ export function NewProject() {
     }
     if (mode === "live" && !connected && !token) return toast.error(`Sign in to ${cloudName} first: choose Live.`);
     if (mode === "live" && entitled === false) return toast.error(`You don't have an entitlement to create ${destLabel}. Ask an administrator, or use Dry run.`);
+    const nc = await api.projectNameCheck(spec.cloud, spec.display_name).catch(() => null);
+    if (nc?.taken) {
+      setNameInfo({ name: spec.display_name, taken: true, suggestion: nc.suggestion }); setStep(1);
+      return toast.error(`${spec.display_name} already exists.${nc.suggestion ? ` Use ${nc.suggestion} instead.` : ""}`);
+    }
     // The server makes the project ID, service account and owner label, then every step uses its copy.
     let sp: ProjectSpec;
     try {
@@ -356,9 +381,11 @@ export function NewProject() {
     if (!opts) return;
     const steps = opts.steps[sp.cloud];
     const update = (id: string, patch: Partial<Row>) => setRows((r) => r && r.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+    setRunMode(runMode); setCreated(null);
+    if (runMode === "dry") setDryOpen(true);
     if (from === 0) {
       setRows(steps.map((s) => ({ id: s.id, label: s.label, status: "wait" })));
-      setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+      if (runMode === "live") setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
     } else {
       setRows((r) => r && r.map((x, i) => (i >= from ? { id: x.id, label: x.label, status: "wait" } : x)));
     }
@@ -416,6 +443,15 @@ export function NewProject() {
       setRanSpec({ spec: sp, mode: runMode });
       setStopped(true);
       loadTree();
+      // A finished live run gets its own popup with the project's name and a console link.
+      if (runMode === "live" && !cancelRef.current) {
+        setRows((r) => {
+          if (r && r.every((x) => x.status === "done" || x.status === "skipped") && !r.some((x) => x.res?.summary?.startsWith("Not run"))) {
+            setCreated({ spec: sp, number: String(ctx.project_number ?? "") });
+          }
+          return r;
+        });
+      }
       if (runMode === "live") await refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "The workflow failed");
@@ -592,6 +628,15 @@ export function NewProject() {
               hint={spec.cloud === "gcp" ? "4-25 lowercase letters, digits or hyphens. The project ID is made from it when you run." : "4-60 lowercase letters, digits or hyphens."}>
               <Input id="pname" placeholder={spec.cloud === "gcp" ? "e.g. rcloud-dev-001" : "e.g. rg-rcloud-dev"} value={spec.display_name}
                 onChange={(e) => setName(e.target.value.toLowerCase().replace(/\s+/g, "-"))} disabled={running} autoComplete="off" />
+              {nameInfo && nameInfo.name === spec.display_name && (
+                nameInfo.checking ? <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="size-3 animate-spin" />Checking the name…</p>
+                : nameInfo.taken ? (nameInfo.suggestion && (
+                  <button type="button" onClick={() => setName(nameInfo.suggestion!)} disabled={running}
+                    className="rca-pop inline-flex items-center gap-1.5 rounded-md border border-primary/40 bg-primary/5 px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10">
+                    <Sparkles className="size-3.5" aria-hidden />Use {nameInfo.suggestion}
+                  </button>))
+                : <p className="flex items-center gap-1.5 text-xs text-success"><Check className="size-3.5" />{spec.display_name} is available.</p>
+              )}
             </Field>
             <div className="rounded-lg border bg-muted/40 p-4 text-sm">
               <p className="font-medium">Set automatically</p>
@@ -759,7 +804,17 @@ export function NewProject() {
         </div>
       </div>
 
-      {rows && (
+      {rows && runMode === "dry" && !dryOpen && (
+        <div className="rca-ts-in flex flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3 text-sm">
+          <span className={cn("grid size-7 place-items-center rounded-full", runOk ? "bg-success/15 text-success" : "bg-muted text-muted-foreground")}>{runOk ? <Check className="size-4" /> : <ListChecks className="size-4" />}</span>
+          <span className="flex-1">Last dry run: <b>{spec.project_id || spec.display_name}</b>{runOk ? " passed" : running ? " is running" : " didn't finish"}.</span>
+          <Button size="sm" variant="outline" onClick={() => setDryOpen(true)}>View dry run</Button>
+        </div>
+      )}
+      {rows && (runMode !== "dry" || dryOpen) && (
+      <RunShell modal={runMode === "dry"} title={`Dry run: ${spec.project_id || spec.display_name}`} running={running} ok={runOk}
+        name={spec.project_id || spec.display_name} container={container} onClose={() => setDryOpen(false)}
+        onLive={() => { setDryOpen(false); setStep(WIZ.length - 1); chooseLive("live"); }}>
         <section ref={resultsRef} aria-label="Run" className="grid scroll-mt-6 gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] [&>*]:min-w-0">
           <div className="space-y-4">
             <RunHeader
@@ -893,7 +948,9 @@ export function NewProject() {
           )}
           </div>
         </section>
+      </RunShell>
       )}
+      {created && <CreatedDialog spec={created.spec} number={created.number} onClose={() => setCreated(null)} />}
     </div>
   );
 }
@@ -999,6 +1056,89 @@ function RunDiagram({ spec, rows, ctx, live }: { spec: ProjectSpec; rows: Row[];
           Google Cloud only allows folders inside an organization, so under &ldquo;No organization&rdquo; the env and app levels are saved as labels on the project and shown in the Project folders tree.
         </p>
       )}
+    </div>
+  );
+}
+
+/* A dry run plays in an animated popup; when it finishes, it shows the result and offers Live or Back.
+   A live run stays on the page (it can pause, stop and retry), so the shell is just a wrapper then. */
+function RunShell({ modal, title, running, ok, name, container, onClose, onLive, children }: {
+  modal: boolean; title: string; running: boolean; ok: boolean; name: string; container: string; onClose: () => void; onLive: () => void; children: React.ReactNode;
+}) {
+  const closeRef = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => {
+    if (!modal) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => { document.body.style.overflow = prev; window.removeEventListener("keydown", onKey); };
+  }, [modal, onClose]);
+  if (!modal) return <>{children}</>;
+  const finished = !running;
+  return (
+    <div className="rca-modal-bg fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/60 p-3 backdrop-blur-sm sm:p-6" onMouseDown={(e) => { if (e.target === e.currentTarget && finished) onClose(); }}>
+      <div role="dialog" aria-modal="true" aria-label={title} className="rca-modal-in relative w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl">
+        <div className="flex items-center gap-3 border-b bg-card px-5 py-3">
+          <span className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary">{running ? <Loader2 className="size-4 animate-spin" /> : <ListChecks className="size-4" />}</span>
+          <h2 className="min-w-0 flex-1 truncate font-semibold">{title}</h2>
+          <span className="hidden text-xs text-muted-foreground sm:block">Dry run · nothing is created</span>
+          <Button ref={closeRef} size="sm" variant="ghost" onClick={onClose} aria-label="Back to the form">Close</Button>
+        </div>
+        {finished && (
+          <div className={cn("rca-ts-in flex flex-wrap items-center gap-4 border-b px-5 py-4", ok ? "bg-success/10" : "bg-amber-500/10")}>
+            <span className={cn("rca-pop grid size-11 place-items-center rounded-full text-white", ok ? "bg-success" : "bg-amber-500")}>
+              {ok ? <Check className="size-6" /> : <ListChecks className="size-5" />}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-lg font-semibold">{ok ? "Dry run passed" : "Dry run didn't finish"}</p>
+              <p className="text-sm text-muted-foreground">{ok ? <><b className="text-foreground">{name}</b> is ready: every step checked out. Create the {container} for real with Live.</> : "Check the step that stopped, fix it in the form, then run again."}</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={onClose}>Back to form</Button>
+              {ok && <Button onClick={onLive}>Create it live</Button>}
+            </div>
+          </div>
+        )}
+        <div className="max-h-[calc(100vh-10rem)] overflow-y-auto p-4 sm:p-5">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/* Shown when a live run finishes: the new project's name, ID and where it is, with a console link. */
+function CreatedDialog({ spec, number, onClose }: { spec: ProjectSpec; number: string; onClose: () => void }) {
+  const okRef = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => {
+    okRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const gcp = spec.cloud === "gcp";
+  const url = gcp ? `https://console.cloud.google.com/home/dashboard?project=${encodeURIComponent(spec.project_id)}` : "https://portal.azure.com/#browse/resourcegroups";
+  const dots = ["#2563eb", "#06b6d4", "#10b981", "#f59e0b", "#8b5cf6", "#ef4444", "#2563eb", "#10b981"];
+  return (
+    <div className="rca-modal-bg fixed inset-0 z-50 grid place-items-center bg-slate-950/60 p-4 backdrop-blur-sm" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div role="alertdialog" aria-modal="true" aria-labelledby="created-h" className="rca-modal-in relative w-full max-w-md overflow-hidden rounded-2xl border bg-background p-6 text-center shadow-2xl">
+        <div className="pointer-events-none absolute inset-x-0 top-10 flex justify-center" aria-hidden>
+          {dots.map((c, i) => <span key={i} className="rca-tour-burst absolute size-2 rounded-full" style={{ background: c, ["--dx" as string]: `${Math.cos((i / dots.length) * 6.28) * 90}px`, ["--dy" as string]: `${Math.sin((i / dots.length) * 6.28) * 60}px` }} />)}
+        </div>
+        <span className="rca-pop mx-auto grid size-14 place-items-center rounded-full bg-success text-white"><Check className="size-8" /></span>
+        <h2 id="created-h" className="mt-4 text-xl font-semibold">{gcp ? "Project created" : "Resource group created"}</h2>
+        <p className="mt-1 text-2xl font-bold tracking-tight text-primary">{spec.display_name}</p>
+        <dl className="mt-4 space-y-1.5 rounded-lg border bg-muted/40 p-3 text-left text-sm">
+          {gcp && <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Project ID</dt><dd className="font-mono text-xs">{spec.project_id}</dd></div>}
+          {gcp && number && <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Project number</dt><dd className="font-mono text-xs">{number}</dd></div>}
+          <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Location</dt><dd className="text-right">{orgLabel(spec.org)} / {spec.env} / {spec.app}</dd></div>
+          <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Region</dt><dd>{spec.region}</dd></div>
+        </dl>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <a href={url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline" })}>Open in {gcp ? "Google Cloud console" : "Azure portal"} ↗</a>
+          <Button ref={okRef} onClick={onClose}>Done</Button>
+        </div>
+      </div>
     </div>
   );
 }

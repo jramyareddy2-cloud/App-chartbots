@@ -337,3 +337,10 @@
 @keyframes rca-pop { 0% { transform: scale(.85); opacity: .4; } 60% { transform: scale(1.06); } 100% { transform: none; opacity: 1; } }
 .rca-pop { animation: rca-pop .35s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .rca-pop { animation: none; } }
+
+/* Popups: the backdrop fades in, the panel rises and scales in. */
+@keyframes rca-modal-bg { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rca-modal-in { from { opacity: 0; transform: translateY(16px) scale(.97); } to { opacity: 1; transform: none; } }
+.rca-modal-bg { animation: rca-modal-bg .2s ease-out both; }
+.rca-modal-in { animation: rca-modal-in .32s cubic-bezier(.2,.8,.2,1) both; }
+@media (prefers-reduced-motion: reduce) { .rca-modal-bg, .rca-modal-in { animation: none; } }

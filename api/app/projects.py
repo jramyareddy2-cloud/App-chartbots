@@ -1273,3 +1273,41 @@ def build_report(s: dict, ctx: dict, summary: str | None) -> dict:
     rc.append(A.col("root", rk))
     remediation = [A.update("remediation", rc), A.begin("remediation")]
     return {"findings": fs, "report": report, "remediation": remediation, "passes": passes, "warns": warns}
+
+
+# --------------------------------------------------------------------------- duplicate names
+def _next_name(name: str, taken: set[str]) -> str:
+    """payment-dev-001 -> payment-dev-002 (same digit width); a name without a number gets -002."""
+    m = re.match(r"^(.*?)(\d+)$", name)
+    base, width, n = (m.group(1), len(m.group(2)), int(m.group(2))) if m else (f"{name}-", 3, 1)
+    while True:
+        n += 1
+        cand = f"{base}{n:0{width}d}"
+        if cand.lower() not in taken:
+            return cand
+
+
+async def name_check(cloud: str, name: str) -> dict:
+    """Is this project (or resource group) name already used? Checks R-Cloud-AI's own record of live
+    projects that weren't deleted, and, with a Google sign-in, the projects that account can see."""
+    from .store import store
+    name = name.strip().lower()
+    taken: set[str] = set()
+    for p in await store.project_log():
+        if p.get("cloud") == cloud and p.get("mode") == "live" and not p.get("deleted_at"):
+            taken.add(str(p.get("name") or "").lower())
+    checked_cloud = False
+    if cloud == "gcp" and user_token("gcp"):
+        m = re.match(r"^(.*?)(\d+)$", name)
+        prefix = (m.group(1) if m else name) or name
+        try:
+            q = httpx.QueryParams({"query": f"displayName:{prefix}*", "pageSize": 300})
+            d = await _gcp("GET", f"https://cloudresourcemanager.googleapis.com/v3/projects:search?{q}")
+            for pr in d.get("projects") or []:
+                if pr.get("state") in (None, "ACTIVE"):
+                    taken.add(str(pr.get("displayName") or "").lower())
+            checked_cloud = True
+        except Exception:  # noqa: BLE001 - the R-Cloud-AI record still applies
+            checked_cloud = False
+    hit = name in taken
+    return {"name": name, "taken": hit, "suggestion": _next_name(name, taken) if hit else None, "checked_cloud": checked_cloud}
