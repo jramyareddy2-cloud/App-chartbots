@@ -344,3 +344,8 @@
 .rca-modal-bg { animation: rca-modal-bg .2s ease-out both; }
 .rca-modal-in { animation: rca-modal-in .32s cubic-bezier(.2,.8,.2,1) both; }
 @media (prefers-reduced-motion: reduce) { .rca-modal-bg, .rca-modal-in { animation: none; } }
+
+/* Activity: bars grow up from the baseline once. */
+@keyframes rca-bar-in { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+.rca-bar { animation: rca-bar-in 600ms cubic-bezier(.2,.8,.2,1) both; }
+@media (prefers-reduced-motion: reduce) { .rca-bar { animation: none; } }
