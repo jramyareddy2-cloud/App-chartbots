@@ -23,6 +23,7 @@ KINDS: dict[str, dict[str, dict[str, Any]]] = {
         "storage": {"label": "Cloud Storage bucket", "sizes": {"100 GB": (0, 2), "1 TB": (0, 20), "5 TB": (0, 100)}},
         "serverless": {"label": "Cloud Run service", "sizes": {"1 vCPU / 512 MiB": (0, 45), "2 vCPU / 1 GiB": (0, 90)}, "count": (0, 10), "per_count": True},
         "network": {"label": "VPC network", "sizes": {"custom subnets": (0, 0)}},
+        "apis": {"label": "Enable APIs", "sizes": {}},
     },
     "azure": {
         "vm": {"label": "Virtual machine", "sizes": {"B1s": (1, 8), "B2s": (2, 30), "D2s_v5": (2, 70), "D4s_v5": (4, 140), "D8s_v5": (8, 280)}, "count": (1, 10)},
@@ -31,6 +32,7 @@ KINDS: dict[str, dict[str, dict[str, Any]]] = {
         "storage": {"label": "Storage account", "sizes": {"Standard_LRS 1 TB": (0, 19), "Standard_LRS 5 TB": (0, 95), "Standard_GRS 1 TB": (0, 38)}},
         "serverless": {"label": "App Service", "sizes": {"B1": (0, 13), "P1v3": (0, 124), "P2v3": (0, 248)}, "count": (1, 10), "per_count": True},
         "network": {"label": "Virtual network", "sizes": {"10.20.0.0/16": (0, 0)}},
+        "apis": {"label": "Register resource providers", "sizes": {}},
     },
 }
 
@@ -41,6 +43,74 @@ QUOTA: dict[str, dict[str, int]] = {
 }
 
 ENVS = ("prod", "staging", "dev")
+
+# APIs the "Enable APIs" request understands: (service name, label, words people use for it).
+# Google Cloud APIs are per project; Azure resource providers are per subscription.
+APIS: dict[str, list[tuple[str, str, tuple[str, ...]]]] = {
+    "gcp": [
+        ("compute.googleapis.com", "Compute Engine", ("compute engine", "compute", "gce")),
+        ("storage.googleapis.com", "Cloud Storage", ("cloud storage", "storage", "gcs", "bucket")),
+        ("bigquery.googleapis.com", "BigQuery", ("bigquery", "big query", "bq")),
+        ("pubsub.googleapis.com", "Pub/Sub", ("pub/sub", "pubsub", "pub sub")),
+        ("run.googleapis.com", "Cloud Run", ("cloud run", "run")),
+        ("cloudfunctions.googleapis.com", "Cloud Functions", ("cloud functions", "functions")),
+        ("sqladmin.googleapis.com", "Cloud SQL Admin", ("cloud sql", "sql admin", "sql")),
+        ("container.googleapis.com", "Kubernetes Engine", ("kubernetes engine", "kubernetes", "gke", "container")),
+        ("artifactregistry.googleapis.com", "Artifact Registry", ("artifact registry", "artifact")),
+        ("cloudbuild.googleapis.com", "Cloud Build", ("cloud build", "build")),
+        ("secretmanager.googleapis.com", "Secret Manager", ("secret manager", "secrets", "secret")),
+        ("logging.googleapis.com", "Cloud Logging", ("cloud logging", "logging", "logs")),
+        ("monitoring.googleapis.com", "Cloud Monitoring", ("cloud monitoring", "monitoring")),
+        ("iam.googleapis.com", "IAM", ("iam",)),
+        ("firestore.googleapis.com", "Firestore", ("firestore",)),
+        ("aiplatform.googleapis.com", "Vertex AI", ("vertex ai", "vertex", "ai platform")),
+        ("dns.googleapis.com", "Cloud DNS", ("cloud dns", "dns")),
+        ("cloudkms.googleapis.com", "Cloud KMS", ("cloud kms", "kms")),
+        ("dataflow.googleapis.com", "Dataflow", ("dataflow",)),
+        ("cloudscheduler.googleapis.com", "Cloud Scheduler", ("cloud scheduler", "scheduler")),
+    ],
+    "azure": [
+        ("Microsoft.Compute", "Compute (VMs)", ("compute", "virtual machine", "vm")),
+        ("Microsoft.Storage", "Storage", ("storage", "blob")),
+        ("Microsoft.Network", "Networking", ("network", "vnet")),
+        ("Microsoft.Web", "App Service", ("app service", "web app", "web")),
+        ("Microsoft.Sql", "Azure SQL", ("azure sql", "sql")),
+        ("Microsoft.ContainerService", "AKS", ("aks", "kubernetes", "container service")),
+        ("Microsoft.KeyVault", "Key Vault", ("key vault", "keyvault", "secrets")),
+        ("Microsoft.Insights", "Monitor (Insights)", ("insights", "monitor", "monitoring")),
+        ("Microsoft.OperationalInsights", "Log Analytics", ("log analytics", "logs")),
+        ("Microsoft.ContainerRegistry", "Container Registry", ("container registry", "acr")),
+        ("Microsoft.EventHub", "Event Hubs", ("event hub", "eventhub")),
+        ("Microsoft.ServiceBus", "Service Bus", ("service bus", "servicebus")),
+        ("Microsoft.DocumentDB", "Cosmos DB", ("cosmos", "documentdb")),
+        ("Microsoft.CognitiveServices", "Azure AI services", ("cognitive", "openai", "ai services")),
+        ("Microsoft.App", "Container Apps", ("container apps", "containerapps")),
+    ],
+}
+
+
+def parse_apis(cloud: str, text: str) -> list[str]:
+    """Service names (Google) or provider namespaces (Azure) named in free text, in catalog order.
+    Exact names (bigquery.googleapis.com, Microsoft.Storage) are kept even if not in the list."""
+    t = f" {str(text or '').lower()} "
+    out: list[str] = []
+    exact = re.findall(r"[a-z0-9-]+\.googleapis\.com", t) if cloud == "gcp" else \
+        [m for m in re.findall(r"microsoft\.[a-z]+", t)]
+    known = {n.lower(): n for n, _, _ in APIS.get(cloud, [])}
+    for e in exact:
+        out.append(known.get(e, e if cloud == "gcp" else "Microsoft." + e.split(".", 1)[1].capitalize()))
+    rest = re.sub(r"[a-z0-9-]+\.googleapis\.com|microsoft\.[a-z]+", " ", t)
+    for name, _, words in APIS.get(cloud, []):
+        for w in sorted(words, key=len, reverse=True):
+            if re.search(rf"(?<![a-z]){re.escape(w)}(?![a-z])", rest):
+                out.append(name)
+                rest = re.sub(rf"(?<![a-z]){re.escape(w)}(?![a-z])", " ", rest)
+                break
+    return list(dict.fromkeys(out))
+
+
+def api_label(cloud: str, name: str) -> str:
+    return next((l for n, l, _ in APIS.get(cloud, []) if n == name), name)
 
 
 def kind_spec(r: dict) -> dict | None:
@@ -87,6 +157,8 @@ def normalize(spec: dict) -> dict:
     s["cloud"] = "azure" if re.search(r"azure|microsoft", c) else "gcp" if re.search(r"gcp|google", c) else c
     k = str(s.get("kind", "")).lower()
     if k not in KINDS["gcp"]:
+        k = "apis" if re.search(r"\bapis?\b|service ?usage|provider", k) else k
+    if k not in KINDS["gcp"]:
         k = ("k8s" if re.search(r"gke|aks|kube|k8s|cluster", k) else "sql" if re.search(r"sql|db|data", k)
              else "storage" if re.search(r"bucket|stor|blob", k) else "serverless" if re.search(r"run|app|serverless|web", k)
              else "network" if re.search(r"vpc|vnet|net", k) else "vm" if re.search(r"vm|instance|machine|compute", k) else k)
@@ -98,6 +170,11 @@ def normalize(spec: dict) -> dict:
     except (TypeError, ValueError):
         s["count"] = 1
     s["env"] = s.get("env") if s.get("env") in ENVS else "dev"
+    if k == "apis":
+        s["size"] = ", ".join(parse_apis(s["cloud"], s["size"]))
+        s["count"] = len([a for a in s["size"].split(", ") if a])
+        if s["cloud"] in CLOUDS and s["region"] not in CLOUDS[s["cloud"]]["regions"]:
+            s["region"] = CLOUDS[s["cloud"]]["regions"][0]  # APIs aren't regional; keep a valid value
     return s
 
 
@@ -108,6 +185,13 @@ def validate(s: dict, resources: list[dict]) -> list[str]:
     k = kind_spec(s)
     if not k:
         errs.append(f'Unknown resource type "{s["kind"]}".')
+    if s["kind"] == "apis":
+        if not s["size"]:
+            errs.append("Name at least one API to turn on, for example BigQuery or Pub/Sub." if s["cloud"] == "gcp"
+                        else "Name at least one resource provider, for example Microsoft.Storage.")
+        if not re.match(r"^[a-z][a-z0-9-]{1,61}[a-z0-9]$", s["name"]):
+            errs.append("Names start with a letter and use lowercase letters, digits and hyphens (3 to 63).")
+        return errs
     regions = CLOUDS[s["cloud"]]["regions"]
     if s["region"] not in regions:
         errs.append(f'Region "{s["region"]}" is not enabled; use one of {", ".join(regions)}.')

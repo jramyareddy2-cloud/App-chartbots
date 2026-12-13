@@ -7,8 +7,21 @@ GCP_PROJECT_VAR = "var.project_id"
 AZ_RG = "rg-r-cloud-ai"
 
 
+def _apis(s: dict) -> list[str]:
+    return [a for a in s["size"].split(", ") if a]
+
+
 def cli(spec: dict, target: dict | None = None) -> str:
     s = normalize(spec)
+    if s["kind"] == "apis":
+        apis = _apis(s) or (["SERVICE.googleapis.com"] if s["cloud"] == "gcp" else ["Microsoft.PROVIDER"])
+        if s["cloud"] == "gcp":
+            pid = target["id"] if target and target.get("cloud") == "gcp" else "$PROJECT_ID"
+            return (f"gcloud services enable \\\n  " + " \\\n  ".join(apis) + f" \\\n  --project={pid}\n"
+                    f"# check: gcloud services list --enabled --project={pid}")
+        return ("# Resource providers are registered for the whole subscription.\n"
+                + "\n".join(f"az provider register --namespace {a} --wait" for a in apis)
+                + "\n# check: az provider list --query \"[?registrationState=='Registered'].namespace\" -o tsv")
     rg_name = target["id"] if target and target.get("cloud") == "azure" else AZ_RG
     n, r, z, env = s["name"], s["region"], s["region"] + "-a", s["env"]
     if s["cloud"] == "gcp":
@@ -44,6 +57,25 @@ def terraform(spec: dict, target: dict | None = None) -> str:
     """Standalone HCL; works with `terraform` and `tofu` alike. With a target, it points at that existing project or resource group."""
     s = normalize(spec)
     n, r, i, env = s["name"], s["region"], _id(s["name"]), s["env"]
+    if s["kind"] == "apis":
+        apis = _apis(s)
+        if s["cloud"] == "gcp":
+            var = (f'variable "project_id" {{\n  type    = string\n  default = "{target["id"]}"\n}}\n\n' if target
+                   else 'variable "project_id" { type = string }\n\n')
+            lst = "".join(f'    "{a}",\n' for a in apis)
+            return ('terraform {\n  required_providers {\n    google = { source = "hashicorp/google", version = "~> 6.0" }\n  }\n}\n\n'
+                    + var + 'provider "google" {\n  project = var.project_id\n}\n\n'
+                    + f'# Turns on {len(apis)} API{"" if len(apis) == 1 else "s"}. Destroying this leaves them on, so nothing that uses them breaks.\n'
+                    + f'resource "google_project_service" "{i}" {{\n  for_each = toset([\n{lst}  ])\n\n'
+                    + '  project                    = var.project_id\n  service                    = each.value\n'
+                    + '  disable_on_destroy         = false\n  disable_dependent_services = false\n}\n')
+        body = "".join(f'resource "azurerm_resource_provider_registration" "{_id(a.split(".", 1)[1].lower())}" {{\n  name = "{a}"\n}}\n\n' for a in apis)
+        return ('terraform {\n  required_providers {\n    azurerm = { source = "hashicorp/azurerm", version = "~> 4.0" }\n  }\n}\n\n'
+                'variable "subscription_id" { type = string }\n\n'
+                '# Register only the providers listed below, so Terraform manages them explicitly.\n'
+                'provider "azurerm" {\n  features {}\n  subscription_id                 = var.subscription_id\n'
+                '  resource_provider_registrations = "none"\n}\n\n'
+                '# Resource providers are registered for the whole subscription.\n' + body).rstrip("\n") + "\n"
     if s["cloud"] == "gcp":
         var = (f'variable "project_id" {{\n  type    = string\n  default = "{target["id"]}"\n}}\n\n' if target
                else 'variable "project_id" { type = string }\n\n')

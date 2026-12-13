@@ -14,7 +14,7 @@ import re
 from typing import Any
 
 from . import projects as P
-from .catalog import KINDS, cost, normalize
+from .catalog import KINDS, api_label, cost, normalize
 from .iac import cli, terraform
 
 # APIs / resource providers each kind needs.
@@ -87,8 +87,12 @@ def _check(label: str, status: str, detail: str, fix: str = "") -> dict:
 
 
 async def readiness(s: dict, t: dict, live: bool) -> list[dict]:
-    pid, needs = t["id"], NEEDS[t["cloud"]].get(s["kind"], [])
+    apis = s["kind"] == "apis"
+    pid = t["id"]
+    needs = [a for a in s["size"].split(", ") if a] if apis else NEEDS[t["cloud"]].get(s["kind"], [])
     checks: list[dict] = []
+    if apis:
+        return await _api_readiness(s, t, live, needs)
     if t["cloud"] == "gcp":
         if not live:
             checks.append(_check("Project exists", "unknown", "Not checked: live mode is off.", f"gcloud projects describe {pid}"))
@@ -144,6 +148,44 @@ async def readiness(s: dict, t: dict, live: bool) -> list[dict]:
     return checks
 
 
+async def _api_readiness(s: dict, t: dict, live: bool, apis: list[str]) -> list[dict]:
+    """For an "Enable APIs" plan: does the project exist, and which of the APIs are already on.
+    An API that is off is not a blocker: turning it on is what the plan does."""
+    pid, gcp = t["id"], t["cloud"] == "gcp"
+    checks: list[dict] = []
+    if gcp:
+        try:
+            p = await P._gcp("GET", f"https://cloudresourcemanager.googleapis.com/v3/projects/{pid}") if live else None
+            checks.append(_check("Project exists", "pass" if p and p.get("state") == "ACTIVE" else "unknown" if not live else "fail",
+                                 f'State {p.get("state")}.' if p else "Not checked: live mode is off.", "" if p else f"gcloud projects describe {pid}"))
+        except P.CloudError as e:
+            return [_check("Project exists", "fail", f"{e} (HTTP {e.status})", f"gcloud projects describe {pid}")]
+    else:
+        try:
+            g = await P._azure("GET", f"/subscriptions/{P._sub()}/resourcegroups/{pid}") if live else None
+            checks.append(_check("Resource group exists", "pass" if g else "unknown",
+                                 f'In {g.get("location")}.' if g else "Not checked: live mode is off.", "" if g else f"az group show --name {pid}"))
+        except P.CloudError as e:
+            return [_check("Resource group exists", "fail", f"{e} (HTTP {e.status})", f"az group show --name {pid}")]
+    for a in apis:
+        label = f"{api_label(t['cloud'], a)} ({a})"
+        fix = f"gcloud services enable {a} --project={pid}" if gcp else f"az provider register --namespace {a}"
+        if not live:
+            checks.append(_check(label, "unknown", "Not checked: this plan turns it on.", fix))
+            continue
+        try:
+            if gcp:
+                sv = await P._gcp("GET", f"https://serviceusage.googleapis.com/v1/projects/{pid}/services/{a}")
+                on = sv.get("state") == "ENABLED"
+            else:
+                pr = await P._azure("GET", f"/subscriptions/{P._sub()}/providers/{a}")
+                on = pr.get("registrationState") == "Registered"
+            checks.append(_check(label, "pass" if on else "unknown", "Already on: nothing to do." if on else "Off now: this plan turns it on.", "" if on else fix))
+        except P.CloudError as e:
+            checks.append(_check(label, "fail", f"{e} (HTTP {e.status})", fix))
+    return checks
+
+
 async def plan(spec: dict, t: dict, live: bool) -> dict:
     s = normalize(spec)
     if s["cloud"] != t["cloud"]:
@@ -156,7 +198,9 @@ async def plan(spec: dict, t: dict, live: bool) -> dict:
         "blockers": len(blockers),
         "monthly": cost(s),
         "cli": cli(s, t), "terraform": terraform(s, t),
-        "stop": "Plan only. Nothing was created and Terraform was not applied. Review it and apply it yourself if you want this resource.",
+        "stop": ("Plan only. No API was switched on and Terraform was not applied. Review it and apply it, or run the command, to turn them on."
+                 if s["kind"] == "apis" else
+                 "Plan only. Nothing was created and Terraform was not applied. Review it and apply it yourself if you want this resource."),
     }
 
 

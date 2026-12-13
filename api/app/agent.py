@@ -65,6 +65,7 @@ Use real gcloud / az commands in Code components and add suggestion buttons.
 {A2UI_SPEC}
 
 Names: lowercase letters, digits and hyphens, starting with a letter, 3-63 chars; Azure storage accounts 3-24 lowercase letters and digits. Never reuse a name in the estate.
+To turn on APIs (Google Cloud) or register resource providers (Azure), call show_plan with kind "apis", a short name such as "enable-bigquery", any enabled region, and size = the comma-separated service names (e.g. "bigquery.googleapis.com, pubsub.googleapis.com" or "Microsoft.Storage, Microsoft.KeyVault"). This only works with a real target project.
 
 Catalog (sizes are [vCPU per unit, USD per month per unit]; total = price x count + fixedMonthly):
 {json.dumps(catalog_json(), separators=(",", ":"))}

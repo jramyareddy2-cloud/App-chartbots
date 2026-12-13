@@ -28,8 +28,8 @@ const PRESETS: Record<"demo" | Cloud, string[]> = {
     "Large AKS cluster for the analytics team, production, West US 2",
     "Serverless image resizer on Cloud Run, cheap as possible",
   ],
-  gcp: ["A small Cloud Storage bucket for backups", "The cheapest Cloud Run service for a test API", "A small Postgres database for staging"],
-  azure: ["A storage account for logs, cheapest option", "A small Linux VM for a jump box", "A small web app for a demo"],
+  gcp: ["A small Cloud Storage bucket for backups", "Enable the BigQuery and Pub/Sub APIs", "The cheapest Cloud Run service for a test API", "A small Postgres database for staging"],
+  azure: ["A storage account for logs, cheapest option", "Register the Storage and Key Vault providers", "A small Linux VM for a jump box", "A small web app for a demo"],
 };
 
 const STAGES = ["Validate request", "Check regional quota", "Plan changes", "Create resource", "Configure network and tags", "Health check"];
@@ -176,7 +176,8 @@ function ReadinessView({ plan }: { plan: TargetPlan }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-bold">Readiness for {plan.target.id}</h2>
         <span className="text-sm text-muted-foreground">
-          {plan.live ? (plan.ready ? "Ready to apply" : `${plan.blockers} blocker${plan.blockers === 1 ? "" : "s"}`) : "Not checked live"} · about {money(plan.monthly)}/mo if applied
+          {plan.live ? (plan.ready ? "Ready to apply" : `${plan.blockers} blocker${plan.blockers === 1 ? "" : "s"}`) : "Not checked live"}
+          {plan.spec.kind === "apis" ? "" : plan.monthly ? ` · about ${money(plan.monthly)}/mo if applied` : " · usage-based pricing"}
         </span>
       </div>
       <ul className="space-y-2">
@@ -347,7 +348,7 @@ export function AddResource() {
           : "On the sample estate, Provision runs a simulated pipeline; your real accounts are not touched."}
       </p>
 
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <section aria-label="Conversation" className="min-w-0 space-y-4">
           <TargetPicker target={target} onChange={chooseTarget} disabled={busy} />
           {target && <DeleteRequestCard key={tkey(target)} cloud={target.cloud} projectId={target.id} />}

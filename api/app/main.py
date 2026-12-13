@@ -170,8 +170,14 @@ async def agent_turn(body: AgentTurn) -> dict:
     else:
         fallback_note = "The Advanced planner is not set up on the server, so the built-in planner answered."
     pool = [] if tgt else res
+    if provision.wants_api_list(body.message, tgt):
+        cloud = provision.guess_cloud(body.message, tgt)
+        n = len(provision.APIS[cloud])
+        return {"mode": "local", "note": fallback_note,
+                "say": f'Here are the {n} {"APIs" if cloud == "gcp" else "resource providers"} I can plan for. Press Enable on one, or ask for several.',
+                "messages": A.api_list_surface(cloud, tgt)}
     p = provision.local_plan(body.message, pool, tgt)
-    return {"mode": "local", "note": fallback_note, "say": f'Plan for {p["spec"]["name"]} is ready. Edit anything, then press Provision.',
+    return {"mode": "local", "note": fallback_note, "say": f'Plan for {p["spec"]["name"]} is ready. Edit anything, then press {"Write Terraform" if tgt else "Provision"}.',
             "messages": A.plan_surface(p["spec"], p["why"], p["suggestions"], pool, target=tgt)}
 
 
@@ -187,6 +193,9 @@ async def provision_stream(spec: Spec) -> StreamingResponse:
     async def gen():
         if spec.target:  # real targets are plan-only; never run the pipeline for them
             yield json.dumps({"result": {"ok": False, "errors": ["Real projects are plan-only: use Write Terraform."]}}) + "\n"
+            return
+        if str(spec.kind).lower() == "apis":
+            yield json.dumps({"result": {"ok": False, "errors": ["Turning on APIs needs a real project: pick one as the Target project, then use Write Terraform."]}}) + "\n"
             return
         async for ev in provision.run(spec.model_dump(exclude={"target"})):
             yield json.dumps(ev) + "\n"

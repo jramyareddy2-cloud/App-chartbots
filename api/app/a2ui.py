@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .catalog import CLOUDS, KINDS, cost, normalize, quota_use, vcpu
+from .catalog import APIS, CLOUDS, KINDS, api_label, cost, normalize, quota_use, vcpu
 
 
 def lit(v: Any) -> dict:
@@ -94,14 +94,57 @@ def begin(sid: str, root: str = "root") -> dict:
 def estimate(spec: dict, resources: list[dict], target: dict | None = None) -> dict:
     s = normalize(spec)
     k = KINDS.get(s["cloud"], {}).get(s["kind"])
+    if s["kind"] == "apis":
+        n = len([a for a in s["size"].split(", ") if a])
+        what = "API" if s["cloud"] == "gcp" else "provider"
+        verb = "turn on" if s["cloud"] == "gcp" else "register"
+        return {"est": f'{n} {what}{"" if n == 1 else "s"} to {verb}' if n else f"Name the {what}s to {verb}",
+                "quota": f'Plan only for {target["id"]}: nothing changes' if target else "Pick a real project as the target",
+                "tone": "info" if n else "warn"}
     if not k or s["size"] not in k["sizes"]:
         return {"est": "Pick a size", "quota": "", "tone": "info"}
+    price = f"About ${cost(s):,} a month" if cost(s) else "Usage-based pricing"
     if target:
-        return {"est": f"About ${cost(s):,} a month if applied", "quota": f'Plan only for {target["id"]}: nothing is created', "tone": "info"}
+        return {"est": f"{price} if applied" if cost(s) else price, "quota": f'Plan only for {target["id"]}: nothing is created', "tone": "info"}
     q = quota_use(resources, s["cloud"], s["region"], vcpu(s))
     tone = "bad" if q["after"] > q["limit"] else "warn" if q["after"] > q["limit"] * 0.8 else "ok"
     quota = f'{q["after"]} of {q["limit"]} vCPU in {s["region"]} after this' if vcpu(s) else "No vCPU quota used"
-    return {"est": f"About ${cost(s):,} a month", "quota": quota, "tone": tone}
+    return {"est": price, "quota": quota, "tone": tone}
+
+
+def api_list_surface(cloud: str, target: dict | None = None, sid: str = "provision") -> list[dict]:
+    """The APIs (Google Cloud) or resource providers (Azure) the planner can turn on, each with an Enable button."""
+    gcp = cloud == "gcp"
+    what = "APIs" if gcp else "resource providers"
+    where = f' for {target["id"]}' if target else ""
+    rows: list[str] = []
+    comps: list = [icon("ic", "bolt"), text("title", f'{len(APIS[cloud])} {what} you can {"turn on" if gcp else "register"}{where}', "h3"),
+                   row("head", ["ic", "title"]),
+                   text("why", ("Pick one to draft an Enable APIs plan, or type several, for example: enable BigQuery and Pub/Sub. "
+                                "Any other Google API works too if you type its full ID, such as dataproc.googleapis.com.") if gcp else
+                        ("Pick one to draft a plan, or type several, for example: register Storage and Key Vault. "
+                         "Providers are registered for the whole subscription."), "caption")]
+    for i, (name, label, _) in enumerate(APIS[cloud]):
+        verb = "Enable" if gcp else "Register"
+        comps += [text(f"c{i}", f"**{label}**  `{name}`"),
+                  button(f"e{i}", verb, "ask", {"question": f'{verb} the {label} {"API" if gcp else "provider"}'})]
+        comps.append(row(f"r{i}", [f"c{i}", f"e{i}"], distribution="spaceBetween"))
+        rows.append(f"r{i}")
+        if i < len(APIS[cloud]) - 1:
+            comps.append(divider(f"v{i}"))
+            rows.append(f"v{i}")
+    comps += [col("list", rows), card("listcard", "list")]
+    kids = ["head", "why", "listcard"]
+    if target:
+        check = (f"gcloud services list --enabled --project={target['id']}" if gcp
+                 else "az provider list --query \"[?registrationState=='Registered'].namespace\" -o tsv")
+        comps += [text("chk_t", f'To see which are already on{where}, run:', "caption"), code("chk", check)]
+        kids += ["chk_t", "chk"]
+    else:
+        comps.append(text("tip", "Pick a real project as the Target project to plan the change for it.", "caption"))
+        kids.append("tip")
+    comps.append(col("root", kids))
+    return [update(sid, comps), data(sid, {}), begin(sid)]
 
 
 def plan_surface(spec: dict, why: str, suggestions: list[str], resources: list[dict], sid: str = "provision",
@@ -111,6 +154,28 @@ def plan_surface(spec: dict, why: str, suggestions: list[str], resources: list[d
     k = KINDS[s["cloud"]][s["kind"]]
     e = estimate(s, resources, target)
     where = f' in {target["id"]}' if target else ''
+    if s["kind"] == "apis":
+        gcp = s["cloud"] == "gcp"
+        known = ", ".join(l for _, l, _ in APIS[s["cloud"]][:10])
+        comps = [
+            icon("ic", "bolt"), text("title", f'{k["label"]} on {CLOUDS[s["cloud"]]["label"]}{where}', "h3"), row("head", ["ic", "title"]),
+            text("why", {"path": "/why"}, "caption"),
+            field("f_apis", "APIs to turn on" if gcp else "Resource providers to register", "/spec/size", "longText"),
+            text("f_help", f"Separate with commas. Names or full IDs, for example {known}.", "caption"),
+            field("f_name", "Change name", "/spec/name"),
+            col("form", ["f_apis", "f_help", "f_name"]), card("formcard", "form"),
+            {"id": "b_est", "component": {"Badge": {"text": {"path": "/est"}, "tone": {"path": "/tone"}}}},
+            {"id": "b_quota", "component": {"Badge": {"text": {"path": "/quota"}, "tone": {"literalString": "info"}}}},
+            row("badges", ["b_est", "b_quota"]),
+            button("go", "Write Terraform" if target else "Provision", "provision", {"spec": {"path": "/spec"}}, primary=True),
+            button("cancel", "Discard plan", "cancel")]
+        btns = ["go", "cancel"]
+        for i, q in enumerate(suggestions[:3]):
+            comps.append(button(f"sg{i}", q, "ask", {"question": q}))
+            btns.append(f"sg{i}")
+        comps += [row("actions", btns, distribution="start"), col("root", ["head", "why", "formcard", "badges", "actions"])]
+        model = {"spec": {f: s[f] for f in ("cloud", "kind", "name", "region", "size", "count", "env")}, "why": why, **e}
+        return [update(sid, comps), data(sid, model), begin(sid)]
     comps: list = [
         icon("ic", {"vm": "server", "k8s": "network", "sql": "database", "storage": "storage", "serverless": "bolt", "network": "network"}[s["kind"]]),
         text("title", f'{k["label"]} on {CLOUDS[s["cloud"]]["label"]}{where}', "h3"), row("head", ["ic", "title"]),

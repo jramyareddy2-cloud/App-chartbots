@@ -6,7 +6,7 @@ import re
 import time
 from typing import AsyncIterator
 
-from .catalog import CLOUDS, KINDS, cost, normalize, quota_use, validate, vcpu
+from .catalog import APIS, CLOUDS, KINDS, api_label, cost, normalize, parse_apis, quota_use, validate, vcpu
 from .iac import cli, terraform
 from .store import store
 
@@ -69,6 +69,9 @@ def local_plan(text: str, resources: list[dict], target: dict | None = None) -> 
     """Keyword planner used when Claude is not configured. Mirrors the agent's output shape."""
     t = f" {text.lower()} "
     cloud = target["cloud"] if target else "azure" if re.search(r"azure|microsoft|\baks\b|app service|vnet|storage account", t) else "gcp"
+    if re.search(r"\b(enable|turn on|switch on|activate|register)\b", t) and re.search(r"\bapis?\b|provider|googleapis|microsoft\.", t) \
+            or re.search(r"\bapis\b|resource providers?|\.googleapis\.com", t):
+        return _api_plan(t, cloud, target)
     kind = ("k8s" if re.search(r"gke|\baks\b|kubernetes|k8s|cluster", t) else "sql" if re.search(r"sql|database|postgres|\bdb\b", t)
             else "storage" if re.search(r"bucket|storage|blob|static site|backup", t)
             else "serverless" if re.search(r"cloud run|app service|web ?app|serverless|\bapi\b", t)
@@ -117,4 +120,41 @@ def local_plan(text: str, resources: list[dict], target: dict | None = None) -> 
     if sizes.index(size) > 0:
         sugg.append("Make it cheaper")
     sugg.append(f'Show the {"Azure" if cloud == "gcp" else "Google Cloud"} equivalent')
+    return {"spec": spec, "why": why, "suggestions": sugg}
+
+
+def guess_cloud(text: str, target: dict | None = None) -> str:
+    t = f" {text.lower()} "
+    return target["cloud"] if target else "azure" if re.search(r"azure|microsoft|\baks\b|app service|vnet|storage account|provider", t) else "gcp"
+
+
+def wants_api_list(text: str, target: dict | None = None) -> bool:
+    """"list the APIs", "what APIs are available", "which providers can I register" (no API named)."""
+    t = f" {text.lower()} "
+    return bool(re.search(r"\b(list|show|what|which|available|all|catalog|options?|supported)\b", t)
+                and re.search(r"\bapis?\b|\bproviders?\b", t)
+                and not parse_apis(guess_cloud(text, target), re.sub(r"\b(apis?|providers?)\b", " ", t)))
+
+
+def _api_plan(t: str, cloud: str, target: dict | None) -> dict:
+    """Plan for turning on APIs (Google Cloud) or registering resource providers (Azure)."""
+    env = "prod" if "prod" in t else "staging" if "stag" in t else "dev"
+    names = parse_apis(cloud, t)
+    first = api_label(cloud, names[0]).lower().replace("/", "").replace(" ", "-").replace("(", "").replace(")", "") if names else "apis"
+    spec = {"cloud": cloud, "kind": "apis", "name": f"enable-{first}"[:40].strip("-"), "region": CLOUDS[cloud]["regions"][0],
+            "size": ", ".join(names), "count": len(names), "env": env}
+    what = "APIs" if cloud == "gcp" else "resource providers"
+    if names:
+        why = f'Read from your request: {"turn on" if cloud == "gcp" else "register"} {", ".join(api_label(cloud, n) for n in names)}.'
+    else:
+        why = f'No {what} named yet. Type them in the list, for example {"bigquery, pubsub" if cloud == "gcp" else "Microsoft.Storage, Microsoft.KeyVault"}.'
+    if target:
+        why += f' Planned for {target["id"]}; nothing changes until you apply the Terraform or run the command.'
+    else:
+        why += " Pick a real project as the target to get the readiness checks and Terraform for it."
+    if cloud == "azure":
+        why += " Providers are registered for the whole subscription."
+    picks = [n for n, _, _ in APIS[cloud] if n not in names]
+    sugg = [f"Enable the {api_label(cloud, picks[0])} and {api_label(cloud, picks[1])} {what} too"] if len(picks) > 1 else []
+    sugg.append("Enable Cloud Logging and Cloud Monitoring APIs" if cloud == "gcp" else "Register Microsoft.Insights and Microsoft.OperationalInsights")
     return {"spec": spec, "why": why, "suggestions": sugg}
