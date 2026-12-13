@@ -335,7 +335,6 @@ export function NewProject() {
   const show = (k: string) => (tried || touched.has(k) ? errs[k] : undefined);
   const required = ["org", "env", "app", "display_name", "region", ...(spec.network ? ["cidr"] : [])];
   const done = required.filter((k) => !errs[k]).length;
-  const pathReady = !errs.org && !errs.env && !errs.app;
   // A new name means a new project: forget any ID the server made for the old one.
   const setName = (v: string) => { setSpec((s) => ({ ...s, display_name: v, project_id: "", identity: "" })); setTouched((t) => new Set(t).add("display_name")); };
   async function suggest() {
@@ -620,11 +619,15 @@ export function NewProject() {
 
               {step === 1 && (
                 <>
-            {pathReady && !spec.display_name && (
+            {!errs.app && !errs.env ? (
               <button type="button" onClick={suggest} disabled={running}
                 className="rca-fade-up flex w-full items-center gap-2 rounded-lg border border-dashed border-primary/50 bg-primary/5 px-3 py-2 text-left text-sm text-primary hover:bg-primary/10">
-                <Sparkles className="size-4" aria-hidden /> Suggest a name from {spec.app} / {spec.env}
+                <Sparkles className="size-4" aria-hidden /> {spec.display_name ? "Suggest another name" : "Suggest a name"} from {spec.app} / {spec.env}
               </button>
+            ) : (
+              <p className="flex items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">
+                <Sparkles className="size-4" aria-hidden /> Fill in Application and Environment on Destination to get a name suggestion.
+              </p>
             )}
             <Field label={spec.cloud === "gcp" ? "Project name" : "Resource group name"} htmlFor="pname" error={show("display_name")} ok={!errs.display_name}
               hint={spec.cloud === "gcp" ? "4-25 lowercase letters, digits or hyphens. The project ID is made from it when you run." : "4-60 lowercase letters, digits or hyphens."}>
