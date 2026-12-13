@@ -273,8 +273,7 @@ async def project_orgs() -> dict:
     if not projects.user_token("gcp"):
         return {"signed_in": False, "orgs": []}
     try:
-        # v3 organizations:search is a GET; a POST gets "Not Found" from Google.
-        r = await projects._gcp("GET", "https://cloudresourcemanager.googleapis.com/v3/organizations:search?pageSize=50")
+        r = await projects._gcp("POST", "https://cloudresourcemanager.googleapis.com/v3/organizations:search", {"pageSize": 50})
     except projects.CloudError as e:
         return {"signed_in": True, "orgs": [], "error": str(e)}
     orgs = [{"id": o["name"].split("/", 1)[1], "name": o.get("displayName") or o["name"], "state": o.get("state")}

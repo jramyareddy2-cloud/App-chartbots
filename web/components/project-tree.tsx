@@ -74,9 +74,6 @@ export function ProjectTree({ nodes, preview, className }: { nodes: ProjectNode[
   const tree = build(shown);
   const pvKey = pv ? `${pv.org}/${pv.env}/${pv.app}` : "";
   const isOpen = (k: string) => !closed.has(k) || (!!pvKey && pvKey.startsWith(k));
-  const keys: string[] = [];
-  tree.forEach((envs, org) => { keys.push(org); envs.forEach((apps, env) => { keys.push(`${org}/${env}`); apps.forEach((_, app) => keys.push(`${org}/${env}/${app}`)); }); });
-  const anyClosed = keys.some((k) => closed.has(k));
 
   return (
     <div className={cn("border bg-card", className)}>
@@ -85,20 +82,12 @@ export function ProjectTree({ nodes, preview, className }: { nodes: ProjectNode[
           <h2 className="flex items-center gap-2 font-semibold"><Layers className="size-4 text-primary" aria-hidden />Project folders</h2>
           <p className="text-xs text-muted-foreground">Organization / environment / application / project</p>
         </div>
-        <div className="flex items-center gap-2">
-        {keys.length > 0 && (
-          <button type="button" onClick={() => setClosed(anyClosed ? new Set() : new Set(keys))}
-            className="h-8 rounded-md border bg-background px-2.5 text-xs font-medium text-muted-foreground hover:border-primary/50 hover:text-primary">
-            {anyClosed ? "Expand all" : "Collapse all"}
-          </button>
-        )}
         <label className="relative">
           <span className="sr-only">Filter projects</span>
           <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter"
             className="h-8 w-36 rounded-md border bg-background pr-2 pl-7 text-sm outline-none focus-visible:border-primary" />
         </label>
-        </div>
       </div>
       <div className="max-h-[420px] overflow-auto p-2">
         {!nodes ? (
