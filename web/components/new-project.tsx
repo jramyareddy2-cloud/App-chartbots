@@ -17,7 +17,7 @@ import { api } from "@/lib/api";
 import { CLOUD_LABEL } from "@/lib/estate";
 import { cn, orgLabel } from "@/lib/utils";
 import { DeleteRequestCard } from "@/components/delete-request";
-import type { Cloud, CloudSignIn, Entitlement, ProjectNode, ProjectOptions, ProjectReport, ProjectSpec, StepResult, StepStatus } from "@/lib/types";
+import type { SharedCloud, Cloud, CloudSignIn, Entitlement, ProjectNode, ProjectOptions, ProjectReport, ProjectSpec, StepResult, StepStatus } from "@/lib/types";
 
 
 // Every field starts empty; only the APIs a project can't work without are pre-selected.
@@ -187,9 +187,11 @@ export function NewProject() {
   const [ent, setEnt] = React.useState<(Entitlement & { admin: boolean; any: boolean }) | null>(null);
   React.useEffect(() => { api.myEntitlements().then(setEnt).catch(() => setEnt(null)); }, []);
   const [orgErr, setOrgErr] = React.useState<string | null>(null);
+  const [shared, setShared] = React.useState<SharedCloud | null>(null);
   const loadSignin = React.useCallback(async () => {
-    const [st, o] = await Promise.all([api.cloudStatus().catch(() => null), api.projectOptions().catch(() => null)]);
+    const [st, o, sh] = await Promise.all([api.cloudStatus().catch(() => null), api.projectOptions().catch(() => null), api.sharedCloud().catch(() => null)]);
     if (st) setSignin(st);
+    setShared(sh);
     if (o) setOpts(o);
     return st;
   }, []);
@@ -253,9 +255,33 @@ export function NewProject() {
     : spec.cloud === "azure" ? ent.azure
     : spec.org_id ? entitledOrg(spec.org_id)
     : spec.org === "no-org" ? ent.no_org : null;
+  // The shared Google Cloud connection, when an administrator set one up and you have a Google Cloud entitlement.
+  const sharedReady = spec.cloud === "gcp" && !!shared?.connected && shared.can_use;
+  async function runAsShared(forWhat: "live" | "orgs" = "live") {
+    signinFor.current = forWhat;
+    setSigningIn(true);
+    try {
+      const r = await api.sharedCloudUse();
+      await loadSignin();
+      if (forWhat === "live") setMode("live");
+      toast.success(`Using the shared Google Cloud connection: ${r.who}.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not use the shared connection.");
+    } finally {
+      setSigningIn(false);
+    }
+  }
+  function signInOwn(forWhat: "live" | "orgs" = "live") {
+    signinFor.current = forWhat;
+    const w = window.open(`/auth/cloud/${spec.cloud}/start`, "rca-cloud-signin", "popup,width=520,height=700");
+    if (!w) return toast.error("Your browser blocked the sign-in window. Allow pop-ups for this site and try again.");
+    setSigningIn(true);
+    window.setTimeout(() => setSigningIn(false), 5 * 60_000);
+  }
   function chooseLive(forWhat: "live" | "orgs" = "live") {
     signinFor.current = forWhat;
     if (connected) return forWhat === "live" ? setMode("live") : undefined;
+    if (sharedReady) return void runAsShared(forWhat);
     if (me?.configured) {
       const w = window.open(`/auth/cloud/${spec.cloud}/start`, "rca-cloud-signin", "popup,width=520,height=700");
       if (!w) return toast.error("Your browser blocked the sign-in window. Allow pop-ups for this site and try again.");
@@ -533,7 +559,7 @@ export function NewProject() {
                     ? orgErr ?? (orgs ? (orgs.length ? `${orgs.length} organization${orgs.length > 1 ? "s" : ""} in ${signin?.gcp.who}'s Google Cloud console.` : `No organizations in ${signin?.gcp.who}'s Google Cloud console.`) : "")
                     : signin?.gcp.configured
                       ? <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => chooseLive("orgs")} disabled={running || signingIn}>
-                          {signingIn ? "Waiting for sign-in…" : "Sign in to Google to load your organizations"}
+                          {signingIn ? "Waiting for sign-in…" : sharedReady ? `Load organizations through the shared connection (${shared?.who})` : "Sign in to Google to load your organizations"}
                         </button>
                       : "Google sign-in isn't set up on this site."}
                 </p>
@@ -650,19 +676,27 @@ export function NewProject() {
                     <p className="text-xs text-muted-foreground">Nothing is applied: no Terraform apply, no VMs, no GKE or AKS.</p>
                   </div>
                   <div className="space-y-3">
-            <Field label="Mode" hint={connected ? `Live makes real API calls in ${cloudName} as ${me?.who}.` : `Live opens a ${cloudName} sign-in window. The run then uses your own account.`}>
+            <Field label="Mode" hint={connected ? `Live makes real API calls in ${cloudName} as ${me?.who}.` : sharedReady ? `Live uses the shared Google Cloud connection (${shared?.who}), set up by an administrator.` : `Live opens a ${cloudName} sign-in window. The run then uses your own account.`}>
               <div className="flex flex-wrap gap-2">
                 <Chip on={mode === "dry"} onClick={() => setMode("dry")} disabled={running}>Dry run</Chip>
                 <Chip on={mode === "live"} onClick={() => chooseLive("live")} disabled={running}>
-                  {signingIn ? "Waiting for sign-in… (click to reopen)" : connected ? "Live" : `Live · sign in to ${spec.cloud === "gcp" ? "Google" : "Microsoft"}`}
+                  {signingIn ? "Waiting for sign-in… (click to reopen)" : connected ? "Live" : sharedReady ? "Live · shared Google connection" : `Live · sign in to ${spec.cloud === "gcp" ? "Google" : "Microsoft"}`}
                 </Chip>
               </div>
             </Field>
             {connected && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm">
-                <span><span className="font-medium">Signed in to {cloudName}</span> as {me?.who}</span>
-                <Button type="button" size="sm" variant="ghost" onClick={signOutCloud} disabled={running}>Sign out of {spec.cloud === "gcp" ? "Google" : "Microsoft"}</Button>
+                <span><span className="font-medium">{me?.shared ? "Shared Google Cloud connection" : `Signed in to ${cloudName}`}</span> as {me?.who}
+                  {me?.shared && <span className="block text-xs text-muted-foreground">Projects are created by this Google account and appear in its console. Activity records you as the person who ran it.</span>}
+                </span>
+                <Button type="button" size="sm" variant="ghost" onClick={signOutCloud} disabled={running}>{me?.shared ? "Stop using it" : `Sign out of ${spec.cloud === "gcp" ? "Google" : "Microsoft"}`}</Button>
               </div>
+            )}
+            {!connected && sharedReady && me?.configured && (
+              <p className="text-xs text-muted-foreground">
+                Prefer your own Google account?{" "}
+                <button type="button" className="font-medium text-primary underline-offset-2 hover:underline" onClick={() => signInOwn("live")} disabled={running}>Sign in with my own Google account</button>
+              </p>
             )}
             {mode === "live" && entitled === false && (
               <p role="alert" className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">

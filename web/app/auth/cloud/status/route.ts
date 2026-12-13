@@ -9,7 +9,7 @@ export async function GET(req: NextRequest) {
   const out: Record<string, unknown> = {};
   for (const c of ["gcp", "azure"] as Cloud[]) {
     const s = await readCloud(req.cookies.get(CLOUD_COOKIE[c])?.value);
-    out[c] = { configured: configured(c), connected: !!s, who: s?.who ?? null, exp: s?.exp ?? null };
+    out[c] = { configured: configured(c), connected: !!s, who: s?.who ?? null, exp: s?.exp ?? null, shared: !!s?.shared };
   }
   return NextResponse.json(out, { headers: { "cache-control": "no-store" } });
 }

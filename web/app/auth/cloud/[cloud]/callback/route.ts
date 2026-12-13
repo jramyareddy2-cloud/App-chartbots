@@ -2,15 +2,18 @@ import { type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
 import { CLOUD_COOKIE, STATE_COOKIE, configured, idTokenName, isCloud, provider, seal, unseal } from "@/lib/cloud-auth";
 import { callbackPage, origin } from "../shared";
+import { isAdmin } from "@/lib/users";
+import { saveShared } from "@/lib/shared-cloud";
 
-interface State { cloud: string; state: string; verifier: string; exp: number; }
+interface State { cloud: string; state: string; verifier: string; exp: number; shared?: boolean; }
 
 /* Google or Microsoft sends the person back here with a one-time code; swap it for an access token. */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ cloud: string }> }) {
   const { cloud } = await ctx.params;
   if (!isCloud(cloud)) return callbackPage("gcp", false, "Unknown cloud.", 404);
   const label = provider(cloud).label;
-  if (!(await verifySession(req.cookies.get(SESSION_COOKIE)?.value))) return callbackPage(cloud, false, "Sign in to R-Cloud-AI first.", 401);
+  const me = await verifySession(req.cookies.get(SESSION_COOKIE)?.value);
+  if (!me) return callbackPage(cloud, false, "Sign in to R-Cloud-AI first.", 401);
   if (!configured(cloud)) return callbackPage(cloud, false, `${label} sign-in isn't set up on this site.`);
 
   const q = req.nextUrl.searchParams;
@@ -38,14 +41,23 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ cloud: stri
     }),
     cache: "no-store",
   });
-  const d = (await r.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; id_token?: string; error_description?: string; error?: string };
+  const d = (await r.json().catch(() => ({}))) as { access_token?: string; refresh_token?: string; expires_in?: number; id_token?: string; error_description?: string; error?: string };
   if (!r.ok || !d.access_token) {
     return clear(callbackPage(cloud, false, `${label} refused the sign-in: ${d.error_description || d.error || `HTTP ${r.status}`}`, 502));
   }
   const who = idTokenName(d.id_token) || "your account";
   const exp = Date.now() + Math.max(300, Math.min(Number(d.expires_in) || 3600, 3600)) * 1000;
-  const res = clear(callbackPage(cloud, true, `Connected to ${label} as ${who}. You can close this window.`));
-  res.cookies.set(CLOUD_COOKIE[cloud], await seal({ t: d.access_token, exp, who }), {
+  if (st.shared) {
+    if (!isAdmin(me.email)) return clear(callbackPage(cloud, false, "Only an administrator can connect the shared Google Cloud account.", 403));
+    if (!d.refresh_token) {
+      return clear(callbackPage(cloud, false, "Google didn't grant long-lived access. Remove R-Cloud-AI under your Google Account → Security → Third-party connections, then connect again.", 400));
+    }
+    await saveShared({ rt: d.refresh_token, who, by: me.email, at: Date.now() });
+  }
+  const res = clear(callbackPage(cloud, true, st.shared
+    ? `Shared Google Cloud connection saved: ${who}. Entitled people can now run Live as this account. You can close this window.`
+    : `Connected to ${label} as ${who}. You can close this window.`));
+  res.cookies.set(CLOUD_COOKIE[cloud], await seal({ t: d.access_token, exp, who, ...(st.shared ? { shared: true } : {}) }), {
     httpOnly: true, secure: req.nextUrl.protocol === "https:", sameSite: "lax", path: "/", maxAge: Math.floor((exp - Date.now()) / 1000),
   });
   return res;

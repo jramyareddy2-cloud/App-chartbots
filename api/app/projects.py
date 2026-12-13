@@ -428,7 +428,8 @@ async def run_step(s: dict, step: str, ctx: dict, live: bool) -> dict:
         await store.log_project({"cloud": s["cloud"], "project_id": s["project_id"], "name": s["display_name"],
                                  "org": s["org"], "org_id": s["org_id"], "env": s["env"], "app": s["app"], "region": s["region"],
                                  "mode": ctx["mode"], "parent": ctx.get("parent"), "number": ctx.get("project_number"),
-                                 "identity": s["identity"], "user": USER.get().get("email") or "unknown"})
+                                 "identity": s["identity"], "user": USER.get().get("email") or "unknown",
+                                 **({"google": USER.get().get("google")} if ctx["mode"] == "live" and s["cloud"] == "gcp" and USER.get().get("google") else {})})
     return out
 
 

@@ -50,7 +50,7 @@ export async function unseal<T>(v: string | undefined): Promise<T | null> {
 }
 
 /** What the cloud cookie holds. `who` is the email shown in the UI; `exp` is ms since epoch. */
-export interface CloudSession { t: string; exp: number; who: string; }
+export interface CloudSession { t: string; exp: number; who: string; /** Run as the shared Google connection, not the person's own sign-in. */ shared?: boolean; }
 
 export async function readCloud(v: string | undefined): Promise<CloudSession | null> {
   const s = await unseal<CloudSession>(v);

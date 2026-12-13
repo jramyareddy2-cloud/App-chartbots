@@ -1,4 +1,4 @@
-import type { A2Message, Catalog, Cloud, CloudSignIn, EstateEvent, Health, DeleteRequest, Entitlement, ProjectLogEntry, ProjectNode, ProjectOptions, ProjectReport, ProjectSpec, Resource, RunbookState, Spec, StepResult, Target, TargetInfo, TargetPlan, UserAction } from "./types";
+import type { A2Message, Catalog, Cloud, CloudSignIn, SharedCloud, EstateEvent, Health, DeleteRequest, Entitlement, ProjectLogEntry, ProjectNode, ProjectOptions, ProjectReport, ProjectSpec, Resource, RunbookState, Spec, StepResult, Target, TargetInfo, TargetPlan, UserAction } from "./types";
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -45,6 +45,9 @@ export const api = {
   projectOptions: () => call<ProjectOptions>("/api/projects/options"),
   gcpOrgs: () => call<{ signed_in: boolean; orgs: { id: string; name: string }[]; error?: string }>("/api/projects/orgs"),
   cloudStatus: () => call<Record<Cloud, CloudSignIn>>("/auth/cloud/status"),
+  sharedCloud: () => call<SharedCloud>("/auth/cloud/shared"),
+  sharedCloudUse: () => call<{ ok: boolean; who: string }>("/auth/cloud/shared", { method: "POST", body: JSON.stringify({ action: "use" }), headers: { "content-type": "application/json" } }),
+  sharedCloudDisconnect: () => call<{ ok: boolean }>("/auth/cloud/shared", { method: "POST", body: JSON.stringify({ action: "disconnect" }), headers: { "content-type": "application/json" } }),
   cloudSignOut: (cloud: Cloud) => call<{ ok: boolean }>("/auth/cloud/status", { method: "POST", body: JSON.stringify({ cloud }), headers: { "content-type": "application/json" } }),
   projectTree: () => call<{ projects: ProjectNode[] }>("/api/projects/tree"),
   projectLog: () => call<{ log: ProjectLogEntry[] }>("/api/projects/log"),

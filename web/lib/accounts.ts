@@ -89,3 +89,27 @@ export async function listAccounts(): Promise<Account[]> {
   }
   return list.sort((a, b) => (a.status === b.status ? b.created - a.created : a.status === "pending" ? -1 : 1));
 }
+
+/* Small key-value helpers on the same store, for site settings such as the shared cloud connection. */
+const KV_FILE = join(process.cwd(), ".data", "kv.json");
+function readKv(): Record<string, string> {
+  try { return existsSync(KV_FILE) ? JSON.parse(readFileSync(KV_FILE, "utf8")) : {}; } catch { return {}; }
+}
+export async function kvGet(key: string): Promise<string | null> {
+  if (URL && TOKEN) return redis<string | null>(["GET", key]);
+  return LOCAL ? readKv()[key] ?? null : null;
+}
+export async function kvSet(key: string, value: string) {
+  if (URL && TOKEN) { await redis(["SET", key, value]); return; }
+  if (!LOCAL) throw new Error("No store");
+  const all = readKv(); all[key] = value;
+  mkdirSync(join(process.cwd(), ".data"), { recursive: true });
+  writeFileSync(KV_FILE, JSON.stringify(all, null, 2));
+}
+export async function kvDel(key: string) {
+  if (URL && TOKEN) { await redis(["DEL", key]); return; }
+  if (!LOCAL) return;
+  const all = readKv(); delete all[key];
+  mkdirSync(join(process.cwd(), ".data"), { recursive: true });
+  writeFileSync(KV_FILE, JSON.stringify(all, null, 2));
+}

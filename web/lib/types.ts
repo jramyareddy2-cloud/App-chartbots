@@ -106,7 +106,8 @@ export interface ProjectOptions {
   gcp_parent: string | null;
 }
 
-export interface CloudSignIn { configured: boolean; connected: boolean; who: string | null; exp: number | null; }
+export interface CloudSignIn { configured: boolean; connected: boolean; who: string | null; exp: number | null; shared?: boolean; }
+export interface SharedCloud { configured: boolean; connected: boolean; who: string | null; by: string | null; at: number | null; admin: boolean; can_use: boolean; }
 
 export interface ProjectSpec {
   cloud: Cloud;
@@ -175,6 +176,8 @@ export interface ProjectLogEntry {
   number?: string | null;
   identity?: string;
   user: string;
+  /** The Google account the Live run used. */
+  google?: string;
   deleted_at?: number;
   deleted_by?: string;
 }

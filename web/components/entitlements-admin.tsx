@@ -5,6 +5,7 @@ import Link from "next/link";
 import { BadgeCheck, Building2, Check, ChevronDown, Cloud as CloudIcon, Copy, FolderOpen, Loader2, LogIn, Plus, Search, Users } from "lucide-react";
 import { toast } from "sonner";
 import { PageBanner } from "@/components/page-banner";
+import { SharedConnection } from "@/components/shared-connection";
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -118,6 +119,8 @@ export function EntitlementsAdmin() {
           { label: "No organization", value: count.noOrg },
           { label: "Dry runs only", value: count.none, tone: count.none ? "warn" : undefined },
         ]} />
+
+      <SharedConnection />
 
       <section className="rounded-2xl border bg-card">
         <div className="flex flex-wrap items-center gap-3 border-b px-5 py-4">

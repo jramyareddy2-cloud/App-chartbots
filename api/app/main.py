@@ -46,6 +46,7 @@ async def require_site_key(request, call_next):
     projects.USER.set({"gcp": request.headers.get("x-cloud-gcp") or None,
                        "azure": request.headers.get("x-cloud-azure") or None,
                        "email": (request.headers.get("x-rca-user") or "").strip().lower()[:120] or None,
+                       "google": (request.headers.get("x-cloud-gcp-who") or "").strip()[:160] or None,
                        "owner": (request.headers.get("x-rca-owner") or "").strip().lower()[:120] or None,
                        "admin": request.headers.get("x-rca-admin") == "1"})
     return await call_next(request)

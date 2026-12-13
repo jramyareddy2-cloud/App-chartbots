@@ -67,6 +67,7 @@ export function ProjectActivity() {
               </TableCell>
               <TableCell>
                 <span className="inline-flex items-center gap-1.5"><UserRound className="size-3.5 text-muted-foreground" aria-hidden />{p.user}</span>
+                {p.google && <span className="block text-xs text-muted-foreground">Google: {p.google}</span>}
               </TableCell>
             </TableRow>
           ))}
