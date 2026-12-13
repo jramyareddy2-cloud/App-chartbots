@@ -15,7 +15,7 @@ export function CountUp({ value, ms = 900 }: { value: React.ReactNode; ms?: numb
     const start = performance.now(), a = from.current;
     let raf = 0;
     const tick = (t: number) => {
-      const k = Math.min(1, (t - start) / ms), cur = a + (target - a) * (1 - Math.pow(1 - k, 3));
+      const k = Math.min(1, Math.max(0, (t - start) / ms)), cur = a + (target - a) * (1 - Math.pow(1 - k, 3));
       setV(cur); from.current = cur;
       if (k < 1) raf = requestAnimationFrame(tick);
     };

@@ -41,7 +41,7 @@ function useTween(target: number, ms = 1000) {
     const start = performance.now(), a = from.current;
     let raf = 0;
     const step = (t: number) => {
-      const k = Math.min(1, (t - start) / ms), e = 1 - Math.pow(1 - k, 3);
+      const k = Math.min(1, Math.max(0, (t - start) / ms)), e = 1 - Math.pow(1 - k, 3);
       const cur = a + (target - a) * e;
       setV(cur); from.current = cur;
       if (k < 1) raf = requestAnimationFrame(step);
