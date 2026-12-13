@@ -374,8 +374,16 @@ class EntitlementBody(BaseModel):
 @app.get("/api/entitlements/me")
 async def entitlements_me() -> dict:
     u = projects.USER.get()
-    e = (await store.entitlements()).get(_me()) or _blank(_me())
-    return {**e, "admin": bool(u.get("admin")), "any": bool(u.get("admin") or e.get("orgs") or e.get("no_org") or e.get("azure"))}
+    all_e = await store.entitlements()
+    e = all_e.get(_me()) or _blank(_me())
+    # Administrators can create anywhere, so they're offered every organization granted to anyone.
+    known: dict[str, dict] = {}
+    if u.get("admin"):
+        for row in all_e.values():
+            for o in row.get("orgs") or []:
+                known.setdefault(o["id"], {"id": o["id"], "name": o.get("name") or o["id"]})
+    return {**e, "admin": bool(u.get("admin")), "known_orgs": list(known.values()),
+            "any": bool(u.get("admin") or e.get("orgs") or e.get("no_org") or e.get("azure"))}
 
 
 @app.get("/api/entitlements")

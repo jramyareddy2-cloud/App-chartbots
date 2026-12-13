@@ -248,7 +248,7 @@ export function NewProject() {
   // Organizations to offer: the ones your Google sign-in can see, plus the ones an administrator entitled you to.
   const orgChoices = React.useMemo(() => {
     const m = new Map<string, { id: string; name: string }>();
-    for (const o of [...(orgs ?? []), ...(ent?.orgs ?? [])]) if (!m.has(o.id)) m.set(o.id, o);
+    for (const o of [...(orgs ?? []), ...(ent?.orgs ?? []), ...(ent?.known_orgs ?? [])]) if (!m.has(o.id)) m.set(o.id, o);
     return [...m.values()];
   }, [orgs, ent]);
   const entitledOrg = (id: string) => !!ent && (ent.admin || ent.orgs.some((o) => o.id === id));

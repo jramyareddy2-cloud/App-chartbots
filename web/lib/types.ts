@@ -141,6 +141,8 @@ export interface ProjectNode {
 export interface Entitlement {
   email: string;
   orgs: { id: string; name: string }[];
+  /** Administrators only: every organization granted to anyone. */
+  known_orgs?: { id: string; name: string }[];
   no_org: boolean;
   azure: boolean;
   updated_by?: string;
