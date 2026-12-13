@@ -1,4 +1,4 @@
-import type { A2Message, Catalog, Cloud, CloudSignIn, SharedCloud, EstateEvent, Health, DeleteRequest, Entitlement, ProjectLogEntry, ProjectNode, ProjectOptions, ProjectReport, ProjectSpec, Resource, RunbookState, Spec, StepResult, Target, TargetInfo, TargetPlan, UserAction } from "./types";
+import type { AccessRequest, A2Message, Catalog, Cloud, CloudSignIn, SharedCloud, EstateEvent, Health, DeleteRequest, Entitlement, ProjectLogEntry, ProjectNode, ProjectOptions, ProjectReport, ProjectSpec, Resource, RunbookState, Spec, StepResult, Target, TargetInfo, TargetPlan, UserAction } from "./types";
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -55,6 +55,9 @@ export const api = {
   projectLog: () => call<{ log: ProjectLogEntry[] }>("/api/projects/log"),
   myEntitlements: () => call<Entitlement & { admin: boolean; any: boolean }>("/api/entitlements/me"),
   entitlements: () => call<{ entitlements: Record<string, Entitlement> }>("/api/entitlements"),
+  requestAccess: (wants: string[], note = "") => post<AccessRequest>("/api/entitlements/request", { wants, note }),
+  accessRequests: () => call<{ requests: AccessRequest[] }>("/api/entitlements/requests"),
+  dismissAccessRequest: (id: string) => post<AccessRequest>(`/api/entitlements/requests/${id}/dismiss`, {}),
   setEntitlement: (e: Pick<Entitlement, "email" | "orgs" | "no_org" | "azure">) =>
     call<Entitlement>("/api/entitlements", { method: "PUT", body: JSON.stringify(e), headers: { "content-type": "application/json" } }),
   deleteRequests: () => call<{ requests: DeleteRequest[]; admin: boolean }>("/api/projects/delete-requests"),

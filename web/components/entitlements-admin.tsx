@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { BadgeCheck, Building2, Check, ChevronDown, Cloud as CloudIcon, Copy, FolderOpen, Loader2, LogIn, Plus, Search, Users } from "lucide-react";
+import { BadgeCheck, Building2, Check, ChevronDown, Cloud as CloudIcon, Copy, FolderOpen, Hand, Loader2, LogIn, Plus, Search, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { PageBanner } from "@/components/page-banner";
 import { SharedConnection } from "@/components/shared-connection";
@@ -10,7 +10,7 @@ import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
-import type { Entitlement } from "@/lib/types";
+import type { AccessRequest, Entitlement } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 interface Account { email: string; name: string; status: "pending" | "approved" | "disabled"; cloud_email?: string }
@@ -42,6 +42,7 @@ export function EntitlementsAdmin() {
   const [ceEdit, setCeEdit] = React.useState<string | null>(null);
   const [ceVal, setCeVal] = React.useState("");
   const [ceBusy, setCeBusy] = React.useState(false);
+  const [requests, setRequests] = React.useState<AccessRequest[]>([]);
 
   async function saveCloudEmail(a: Account) {
     const v = ceVal.trim().toLowerCase();
@@ -59,10 +60,12 @@ export function EntitlementsAdmin() {
 
   const loadOrgs = React.useCallback(() => api.gcpOrgs().then((r) => { setSignedIn(r.signed_in); setGoogleOrgs(r.orgs); }).catch(() => setSignedIn(false)), []);
   const load = React.useCallback(async () => {
-    const [a, e] = await Promise.all([
+    const [a, e, r] = await Promise.all([
       fetch("/auth/admin/accounts", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { accounts: [] })),
       api.entitlements().catch(() => ({ entitlements: {} })),
+      api.accessRequests().catch(() => ({ requests: [] as AccessRequest[] })),
     ]);
+    setRequests(r.requests);
     setAccounts((a.accounts as Account[]).filter((x) => x.status !== "disabled"));
     setEnts(e.entitlements);
   }, []);
@@ -86,6 +89,8 @@ export function EntitlementsAdmin() {
       const row = await api.setEntitlement({ email, orgs: next.orgs, no_org: next.no_org, azure: next.azure });
       setEnts((e) => ({ ...e, [email]: row }));
       toast.success(`Entitlements updated for ${email}.`);
+      if (row.orgs.length || row.no_org || row.azure) setRequests((rs) => rs.filter((x) => x.email !== email));
+      window.dispatchEvent(new Event("rca-entitlements-changed"));
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(null); }
   }
   const toggleOrg = (email: string, o: Org) => {
@@ -119,6 +124,39 @@ export function EntitlementsAdmin() {
           { label: "No organization", value: count.noOrg },
           { label: "Dry runs only", value: count.none, tone: count.none ? "warn" : undefined },
         ]} />
+
+      {requests.length > 0 && (
+        <section className="rca-ts-in rounded-2xl border border-amber-400/50 bg-amber-50/60 dark:bg-amber-500/10" aria-labelledby="req-h">
+          <div className="flex items-center gap-3 px-5 pt-4 pb-2">
+            <span className="grid size-9 place-items-center rounded-lg bg-amber-400/20 text-amber-700 dark:text-amber-300" aria-hidden><Hand className="size-4" /></span>
+            <div>
+              <h2 id="req-h" className="font-semibold">Waiting for access <span className="ml-1 rounded-full bg-amber-400 px-2 text-xs font-semibold text-ink">{requests.length}</span></h2>
+              <p className="text-sm text-muted-foreground">These people asked to create real projects. Turn on what they need under People; the request closes by itself.</p>
+            </div>
+          </div>
+          <ul className="divide-y divide-amber-400/30 px-5">
+            {requests.map((r) => {
+              const acc = all.find((a) => a.email === r.email);
+              return (
+                <li key={r.id} className="flex flex-wrap items-center gap-3 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium">{acc?.name ? `${acc.name} · ` : ""}<span className="text-muted-foreground">{r.email}</span></p>
+                    <p className="text-xs text-muted-foreground">
+                      Asked for {r.wants.length ? r.wants.map(wantLabel).join(", ") : "access"} · {new Date(r.at).toLocaleString()}
+                      {r.note && <> · &ldquo;{r.note}&rdquo;</>}
+                    </p>
+                  </div>
+                  <Button size="sm" onClick={() => { setQ(r.email); setOpen(r.email); document.getElementById("people-h")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>Set access</Button>
+                  <Button size="sm" variant="ghost" onClick={async () => {
+                    try { await api.dismissAccessRequest(r.id); setRequests((rs) => rs.filter((x) => x.id !== r.id)); window.dispatchEvent(new Event("rca-entitlements-changed")); toast("Request dismissed."); }
+                    catch (err) { toast.error((err as Error).message); }
+                  }}><X className="size-4" />Dismiss</Button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       <SharedConnection />
 
@@ -156,7 +194,7 @@ export function EntitlementsAdmin() {
 
       <section className="rounded-2xl border bg-card">
         <div className="flex flex-wrap items-center gap-3 border-b px-5 py-4">
-          <h2 className="flex-1 font-semibold">People</h2>
+          <h2 id="people-h" className="flex-1 scroll-mt-6 font-semibold">People</h2>
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <label htmlFor="ent-q" className="sr-only">Search people</label>
@@ -173,7 +211,7 @@ export function EntitlementsAdmin() {
               const x = e(a);
               const none = !x.orgs.length && !x.no_org && !x.azure;
               return (
-                <li key={a.email} className="space-y-3 px-5 py-4">
+                <li key={a.email} className={cn("space-y-3 px-5 py-4", requests.some((r) => r.email === a.email) && "bg-amber-50/60 dark:bg-amber-500/10")}>
                   <div className="flex flex-wrap items-center gap-3">
                     <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-blue-600 to-cyan-400 text-xs font-semibold text-white" aria-hidden>{initials(a.name)}</span>
                     <div className="min-w-0 flex-1">
@@ -256,4 +294,12 @@ function GoogleRoles({ email, given, orgs }: { email: string; given: boolean; or
       </div>
     </div>
   );
+}
+
+/** "org:<id>|<name>" → the name; "no_org" / "azure" → readable words. */
+function wantLabel(w: string) {
+  if (w === "no_org") return "No organization";
+  if (w === "azure") return "Azure";
+  if (w.startsWith("org:")) return w.slice(4).split("|")[1] || w.slice(4).split("|")[0];
+  return w;
 }

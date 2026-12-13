@@ -179,6 +179,13 @@ class Store:
     async def save_delete_requests(self, rows: list[dict]) -> None:
         await self.b.set("meridian:delete-requests", json.dumps(rows[:200]))
 
+    async def access_requests(self) -> list[dict]:
+        raw = await self.b.get("meridian:access-requests")
+        return json.loads(raw) if raw else []
+
+    async def save_access_requests(self, rows: list[dict]) -> None:
+        await self.b.set("meridian:access-requests", json.dumps(rows[:200]))
+
     async def entitlements(self) -> dict:
         """Who may create real projects where: {email: {orgs: [{id, name}], no_org, azure, updated_by, updated_at}}."""
         raw = await self.b.get("meridian:entitlements")

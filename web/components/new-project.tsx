@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { toast } from "sonner";
-import { Check, ChevronRight, CircleSlash, CircleX, Eye, FileCode2, FolderPlus, FolderTree, KeyRound, ListChecks, Loader2, Network, OctagonX, PlugZap, Receipt, ShieldAlert, Sparkles, TriangleAlert, Wrench } from "lucide-react";
+import { Check, ChevronRight, CircleSlash, CircleX, Eye, FileCode2, FolderPlus, FolderTree, KeyRound, ListChecks, Loader2, Network, OctagonX, PlugZap, Receipt, ShieldAlert, Sparkles, TriangleAlert, Wrench, X } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -189,6 +190,17 @@ export function NewProject() {
   const [orgs, setOrgs] = React.useState<{ id: string; name: string }[] | null>(null);
   const [ent, setEnt] = React.useState<(Entitlement & { admin: boolean; any: boolean }) | null>(null);
   React.useEffect(() => { api.myEntitlements().then(setEnt).catch(() => setEnt(null)); }, []);
+  const [reqBusy, setReqBusy] = React.useState(false);
+  async function requestAccess() {
+    const want = spec.cloud === "azure" ? "azure" : spec.org_id ? `org:${spec.org_id}|${spec.org}` : "no_org";
+    setReqBusy(true);
+    try {
+      const r = await api.requestAccess([want]);
+      setEnt((e) => (e ? { ...e, request: r } : e));
+      toast.success("Request sent. An administrator will see it on the Entitlements page.");
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not send the request."); }
+    finally { setReqBusy(false); }
+  }
   const [orgErr, setOrgErr] = React.useState<string | null>(null);
   const [sharedAll, setShared] = React.useState<Partial<Record<Cloud, SharedCloud | null>>>({});
   const loadSignin = React.useCallback(async () => {
@@ -753,8 +765,23 @@ export function NewProject() {
             {mode === "live" && entitled === false && (
               <p role="alert" className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">
                 <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-                <span>You don&apos;t have an entitlement to create {destLabel} yet. Ask an administrator to add it on the Entitlements page. Dry run still works.</span>
+                <span className="flex-1">You don&apos;t have an entitlement to create {destLabel} yet. Dry run still works.</span>
               </p>
+            )}
+            {ent && !ent.admin && (mode === "live" ? entitled === false : !ent.any) && (
+              ent.request ? (
+                <p className="flex items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm" role="status">
+                  <Check className="size-4 text-success" aria-hidden />
+                  Access requested {new Date(ent.request.at).toLocaleDateString()}. An administrator will see it on the Entitlements page.
+                </p>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-sm">
+                  <span className="flex-1 text-muted-foreground">Need to create real projects in {destLabel}?</span>
+                  <Button type="button" size="sm" variant="outline" disabled={reqBusy} onClick={requestAccess}>
+                    {reqBusy ? <Loader2 className="animate-spin" /> : null}Request access
+                  </Button>
+                </div>
+              )
             )}
             {ent && !ent.admin && (
               <p className="text-xs text-muted-foreground">
@@ -819,18 +846,19 @@ export function NewProject() {
         </div>
       )}
       {rows && (runMode !== "dry" || dryOpen) && (
-      <RunShell modal={runMode === "dry"} title={`Dry run: ${spec.project_id || spec.display_name}`} running={running} ok={runOk}
+      <RunShell modal={runMode === "dry"} title={`Dry run · ${spec.project_id || spec.display_name}`} running={running} ok={runOk}
+        onStop={stopRun} path={`${CLOUD_LABEL[spec.cloud]} · ${orgLabel(spec.org)} / ${spec.env} / ${spec.app}`}
         rows={rows} elapsed={runT ? (runT.t1 ?? now) - runT.t0 : 0} checks={report ? { pass: report.passes, fix: report.warns } : null}
         name={spec.project_id || spec.display_name} container={container} onClose={() => setDryOpen(false)}
         onLive={() => { setDryOpen(false); setStep(WIZ.length - 1); chooseLive("live"); }}>
         <section ref={resultsRef} aria-label="Run" className="grid scroll-mt-6 gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] [&>*]:min-w-0">
           <div className="space-y-4">
-            <RunHeader
+            {runMode !== "dry" && <RunHeader
               title={`${(runRef.current?.mode ?? mode) === "live" ? "Live run" : "Dry run"}: ${spec.project_id}`}
               rows={rows} running={running} paused={!!pausedAt} cancelling={cancelling}
               elapsed={runT ? (runT.t1 ?? now) - runT.t0 : 0}
               stepMode={stepMode} onStepMode={setStepMode} onStop={stopRun}
-            />
+            />}
             <RunDiagram spec={spec} rows={rows} ctx={runCtx} live={(runRef.current?.mode ?? mode) === "live"} />
             <ol className="divide-y border bg-card" aria-live="polite">
               {rows.map((r, i) => (
@@ -1068,13 +1096,17 @@ function RunDiagram({ spec, rows, ctx, live }: { spec: ProjectSpec; rows: Row[];
   );
 }
 
-/* A dry run plays in an animated popup; when it finishes, it shows the result and offers Live or Back.
+/* A dry run plays in a popup over the whole window (rendered on document.body, so page animations
+   can't trap it inside the content area). Header, a live progress panel with every step named,
+   the details in a scrolling body, and the actions in a footer that stays put.
    A live run stays on the page (it can pause, stop and retry), so the shell is just a wrapper then. */
-function RunShell({ modal, title, running, ok, name, container, onClose, onLive, children, rows, elapsed, checks }: {
-  modal: boolean; title: string; running: boolean; ok: boolean; name: string; container: string; onClose: () => void; onLive: () => void; children: React.ReactNode;
-  rows: Row[]; elapsed: number; checks: { pass: number; fix: number } | null;
+function RunShell({ modal, title, running, ok, name, container, onClose, onLive, onStop, children, rows, elapsed, checks, path }: {
+  modal: boolean; title: string; running: boolean; ok: boolean; name: string; container: string; onClose: () => void; onLive: () => void; onStop: () => void; children: React.ReactNode;
+  rows: Row[]; elapsed: number; checks: { pass: number; fix: number } | null; path: string;
 }) {
   const closeRef = React.useRef<HTMLButtonElement>(null);
+  const [mounted, setMounted] = React.useState(false);
+  React.useEffect(() => setMounted(true), []);
   React.useEffect(() => {
     if (!modal) return;
     const prev = document.body.style.overflow;
@@ -1085,70 +1117,129 @@ function RunShell({ modal, title, running, ok, name, container, onClose, onLive,
     return () => { document.body.style.overflow = prev; window.removeEventListener("keydown", onKey); };
   }, [modal, onClose]);
   if (!modal) return <>{children}</>;
+  if (!mounted) return null;
   const finished = !running;
-  return (
-    <div className="rca-modal-bg fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/60 p-3 backdrop-blur-sm sm:p-6" onMouseDown={(e) => { if (e.target === e.currentTarget && finished) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="rca-modal-in relative w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl">
-        <div className="flex items-center gap-3 border-b bg-card px-5 py-3">
-          <span className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary">{running ? <Loader2 className="size-4 animate-spin" /> : <ListChecks className="size-4" />}</span>
-          <h2 className="min-w-0 flex-1 truncate font-semibold">{title}</h2>
-          <span className="hidden text-xs text-muted-foreground sm:block">Dry run · nothing is created</span>
-          <Button ref={closeRef} size="sm" variant="ghost" onClick={onClose} aria-label="Back to the form">Close</Button>
+  return createPortal(
+    <div className="rca-modal-bg fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-md sm:p-6"
+      onMouseDown={(e) => { if (e.target === e.currentTarget && finished) onClose(); }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="dry-h"
+        className="rca-modal-in relative flex max-h-[calc(100dvh-1.5rem)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border bg-background shadow-2xl sm:max-h-[calc(100dvh-3rem)]">
+        {/* Header */}
+        <header className="flex shrink-0 items-center gap-3 border-b bg-card px-5 py-3.5">
+          <span className={cn("grid size-9 shrink-0 place-items-center rounded-xl", finished ? (ok ? "bg-success/15 text-success" : "bg-amber-500/15 text-amber-600") : "bg-primary/10 text-primary")}>
+            {finished ? (ok ? <Check className="size-5" /> : <TriangleAlert className="size-5" />) : <Loader2 className="size-5 animate-spin" />}
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 id="dry-h" className="truncate font-semibold">{title}</h2>
+            <p className="truncate text-xs text-muted-foreground">{path}</p>
+          </div>
+          <span className="hidden items-center gap-1.5 rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium text-muted-foreground sm:inline-flex">
+            <Eye className="size-3.5" aria-hidden />Rehearsal · nothing is created
+          </span>
+          <button ref={closeRef} type="button" onClick={onClose} aria-label="Close and go back to the form"
+            className="grid size-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none">
+            <X className="size-4" />
+          </button>
+        </header>
+
+        {/* Body: progress panel, then the details */}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <DryHero rows={rows} running={running} ok={ok} name={name} container={container} elapsed={elapsed} checks={checks} />
+          {finished && (
+            <div className="rca-ts-in border-t px-4 py-5 sm:px-6">
+              <p className="mb-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Step results, structure and reports</p>
+              {children}
+            </div>
+          )}
         </div>
-        <DryHero rows={rows} running={running} ok={ok} name={name} container={container} elapsed={elapsed} checks={checks} onClose={onClose} onLive={onLive} />
-        <details className="group border-t" open={finished || undefined}>
-          <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-3 text-sm font-medium text-muted-foreground hover:text-foreground">
-            <ChevronRight className="size-4 transition-transform group-open:rotate-90" aria-hidden />Step details, structure and reports
-          </summary>
-          <div className="max-h-[calc(100vh-22rem)] overflow-y-auto px-4 pb-5 sm:px-5">{children}</div>
-        </details>
+
+        {/* Footer */}
+        <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t bg-card px-5 py-3">
+          <p className="min-w-0 flex-1 text-sm text-muted-foreground" aria-live="polite">
+            {!finished ? <>Checking every step. Nothing is created in {container === "project" ? "Google Cloud" : "Azure"}.</>
+              : ok ? <>Ready. <b className="text-foreground">Create it live</b> runs the same steps for real.</>
+              : <>Fix the step that stopped, then run the dry run again.</>}
+          </p>
+          {!finished ? (
+            <Button variant="outline" onClick={onStop}><OctagonX className="size-4" />Stop</Button>
+          ) : (
+            <>
+              <Button variant="outline" onClick={onClose}>Back to form</Button>
+              {ok && <Button onClick={onLive}>Create it live<ChevronRight className="size-4" /></Button>}
+            </>
+          )}
+        </footer>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
 /* Shown when a live run finishes: the new project's name, ID and where it is, with a console link. */
 function CreatedDialog({ spec, number, onClose }: { spec: ProjectSpec; number: string; onClose: () => void }) {
   const okRef = React.useRef<HTMLButtonElement>(null);
+  const [mounted, setMounted] = React.useState(false);
+  React.useEffect(() => setMounted(true), []);
   React.useEffect(() => {
     okRef.current?.focus();
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    return () => { document.body.style.overflow = prev; window.removeEventListener("keydown", onKey); };
+  }, [onClose, mounted]);
+  if (!mounted) return null;
   const gcp = spec.cloud === "gcp";
   const url = gcp ? `https://console.cloud.google.com/home/dashboard?project=${encodeURIComponent(spec.project_id)}` : "https://portal.azure.com/#browse/resourcegroups";
-  const dots = ["#2563eb", "#06b6d4", "#10b981", "#f59e0b", "#8b5cf6", "#ef4444", "#2563eb", "#10b981"];
-  return (
-    <div className="rca-modal-bg fixed inset-0 z-50 grid place-items-center bg-slate-950/60 p-4 backdrop-blur-sm" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div role="alertdialog" aria-modal="true" aria-labelledby="created-h" className="rca-modal-in relative w-full max-w-md overflow-hidden rounded-2xl border bg-background p-6 text-center shadow-2xl">
-        <div className="pointer-events-none absolute inset-x-0 top-10 flex justify-center" aria-hidden>
-          {dots.map((c, i) => <span key={i} className="rca-tour-burst absolute size-2 rounded-full" style={{ background: c, ["--dx" as string]: `${Math.cos((i / dots.length) * 6.28) * 90}px`, ["--dy" as string]: `${Math.sin((i / dots.length) * 6.28) * 60}px` }} />)}
+  const dots = ["#2563eb", "#06b6d4", "#10b981", "#f59e0b", "#8b5cf6", "#ef4444", "#2563eb", "#10b981", "#06b6d4", "#f59e0b"];
+  const rows: [string, React.ReactNode][] = [
+    ...(gcp ? [["Project ID", <span key="id" className="font-mono text-xs">{spec.project_id}</span>] as [string, React.ReactNode]] : []),
+    ...(gcp && number ? [["Project number", <span key="no" className="font-mono text-xs">{number}</span>] as [string, React.ReactNode]] : []),
+    ["Location", `${orgLabel(spec.org)} / ${spec.env} / ${spec.app}`],
+    ["Region", spec.region],
+    ["Cloud", gcp ? "Google Cloud" : "Microsoft Azure"],
+  ];
+  return createPortal(
+    <div className="rca-modal-bg fixed inset-0 z-[60] grid place-items-center bg-slate-950/70 p-4 backdrop-blur-md" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div role="alertdialog" aria-modal="true" aria-labelledby="created-h" className="rca-modal-in relative w-full max-w-lg overflow-hidden rounded-2xl border bg-background shadow-2xl">
+        <div className="relative bg-gradient-to-br from-[#0b1530] via-[#10224a] to-[#0b3a4a] px-6 pt-8 pb-6 text-center text-white">
+          <div className="pointer-events-none absolute inset-x-0 top-14 flex justify-center" aria-hidden>
+            {dots.map((c, i) => <span key={i} className="rca-tour-burst absolute size-2 rounded-full" style={{ background: c, animationDelay: `${(i % 3) * 60}ms`, ["--dx" as string]: `${Math.cos((i / dots.length) * 6.28) * 110}px`, ["--dy" as string]: `${Math.sin((i / dots.length) * 6.28) * 70}px` }} />)}
+          </div>
+          <span className="rca-pop mx-auto grid size-16 place-items-center rounded-full bg-success text-white shadow-lg shadow-success/30"><Check className="size-9" /></span>
+          <p className="mt-4 text-xs font-semibold tracking-[0.18em] text-cyan-300 uppercase">Live run complete</p>
+          <h2 id="created-h" className="mt-1 text-2xl font-semibold">{gcp ? "Project created" : "Resource group created"}</h2>
+          <p className="mt-1 truncate text-lg font-medium text-cyan-200">{spec.display_name}</p>
         </div>
-        <span className="rca-pop mx-auto grid size-14 place-items-center rounded-full bg-success text-white"><Check className="size-8" /></span>
-        <h2 id="created-h" className="mt-4 text-xl font-semibold">{gcp ? "Project created" : "Resource group created"}</h2>
-        <p className="mt-1 text-2xl font-bold tracking-tight text-primary">{spec.display_name}</p>
-        <dl className="mt-4 space-y-1.5 rounded-lg border bg-muted/40 p-3 text-left text-sm">
-          {gcp && <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Project ID</dt><dd className="font-mono text-xs">{spec.project_id}</dd></div>}
-          {gcp && number && <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Project number</dt><dd className="font-mono text-xs">{number}</dd></div>}
-          <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Location</dt><dd className="text-right">{orgLabel(spec.org)} / {spec.env} / {spec.app}</dd></div>
-          <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Region</dt><dd>{spec.region}</dd></div>
-        </dl>
-        <div className="mt-5 flex flex-wrap justify-center gap-2">
-          <a href={url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline" })}>Open in {gcp ? "Google Cloud console" : "Azure portal"} ↗</a>
-          <Button ref={okRef} onClick={onClose}>Done</Button>
+        <div className="space-y-4 p-6">
+          <dl className="divide-y rounded-xl border text-sm">
+            {rows.map(([k, v]) => (
+              <div key={k} className="flex items-center justify-between gap-4 px-4 py-2.5">
+                <dt className="text-muted-foreground">{k}</dt><dd className="min-w-0 truncate text-right font-medium">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="flex items-start gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+            <ShieldAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+            The run stopped for review: no billing account linked and no Terraform applied. It&apos;s recorded on the Activity page.
+          </p>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <a href={url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline" })}>Open in {gcp ? "Google Cloud console" : "Azure portal"} ↗</a>
+            <Button ref={okRef} onClick={onClose}>Done</Button>
+          </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
-/* The live part of the dry-run popup: a progress ring, the step being checked, a lit-up step trail,
-   and, at the end, a success burst with what was checked. Real step results only; the pacing just
-   keeps each step on screen long enough to see. */
-function DryHero({ rows, running, ok, name, container, elapsed, checks, onClose, onLive }: {
+/* The live part of the dry-run popup: a progress ring with the step being checked, and every step
+   listed by name with its state. At the end: the result, time and SRE checks. Real step results
+   only; the pacing just keeps each step on screen long enough to see. */
+function DryHero({ rows, running, ok, name, container, elapsed, checks }: {
   rows: Row[]; running: boolean; ok: boolean; name: string; container: string; elapsed: number;
-  checks: { pass: number; fix: number } | null; onClose: () => void; onLive: () => void;
+  checks: { pass: number; fix: number } | null;
 }) {
   const total = rows.length;
   const done = rows.filter((r) => r.status === "done" || r.status === "warn" || r.status === "skipped").length;
@@ -1159,77 +1250,87 @@ function DryHero({ rows, running, ok, name, container, elapsed, checks, onClose,
   const R = 34, C = 2 * Math.PI * R;
   const tone = finished ? (ok ? "#10b981" : "#f59e0b") : "#2563eb";
   const dots = ["#2563eb", "#06b6d4", "#10b981", "#f59e0b", "#8b5cf6", "#ef4444", "#2563eb", "#10b981", "#06b6d4", "#f59e0b"];
+  const stats: [string, React.ReactNode][] = [
+    ["Steps", <><b>{done}</b><span className="text-muted-foreground"> / {total}</span></>],
+    ["Time", fmtDur(elapsed)],
+    ["SRE checks", checks ? <><b className="text-success">{checks.pass} pass</b><span className="text-muted-foreground"> · </span><b className="text-amber-600 dark:text-amber-400">{checks.fix} to fix</b></> : "—"],
+    ["Created", <b key="c" className="text-foreground">Nothing</b>],
+  ];
   return (
-    <div className={cn("relative overflow-hidden px-5 py-5 transition-colors duration-500", finished ? (ok ? "bg-success/[0.07]" : "bg-amber-500/[0.07]") : "bg-primary/[0.04]")}>
+    <div className={cn("relative overflow-hidden px-5 py-6 transition-colors duration-500 sm:px-6", finished ? (ok ? "bg-success/[0.06]" : "bg-amber-500/[0.06]") : "bg-primary/[0.035]")}>
       {finished && ok && (
-        <div className="pointer-events-none absolute left-[3.25rem] top-[3.25rem]" aria-hidden>
+        <div className="pointer-events-none absolute top-[4.25rem] left-[4.25rem]" aria-hidden>
           {dots.map((c, i) => <span key={i} className="rca-tour-burst absolute size-2 rounded-full" style={{ background: c, animationDelay: `${(i % 3) * 60}ms`, ["--dx" as string]: `${Math.cos((i / dots.length) * 6.28) * 70}px`, ["--dy" as string]: `${Math.sin((i / dots.length) * 6.28) * 55}px` }} />)}
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-5">
-        <div className="relative grid size-[88px] shrink-0 place-items-center" role="progressbar" aria-label="Dry run progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
-          <svg viewBox="0 0 80 80" className="absolute inset-0 -rotate-90" aria-hidden>
-            <circle cx="40" cy="40" r={R} fill="none" stroke="currentColor" strokeWidth="6" className="text-muted" />
-            <circle cx="40" cy="40" r={R} fill="none" stroke={tone} strokeWidth="6" strokeLinecap="round"
-              strokeDasharray={C} strokeDashoffset={C * (1 - pct)} style={{ transition: "stroke-dashoffset .5s ease-out, stroke .4s" }} />
-          </svg>
-          {finished && ok ? <span className="rca-pop grid size-12 place-items-center rounded-full bg-success text-white"><Check className="size-7" /></span>
-            : <span className="text-lg font-bold tabular-nums">{Math.round(pct * 100)}%</span>}
-        </div>
-        <div className="min-w-0 flex-1" aria-live="polite">
-          {!finished ? (
-            <>
-              <p className="text-xs font-medium tracking-wide text-primary uppercase">Checking step {Math.min(done + 1, total)} of {total}</p>
-              <p key={cur?.id ?? rows[done]?.id} className="rca-ts-in mt-0.5 truncate text-lg font-semibold">{cur?.label ?? rows[done]?.label ?? "Finishing…"}</p>
-              <p className="text-sm text-muted-foreground">{name} · {fmtDur(elapsed)} · nothing is created</p>
-            </>
-          ) : ok ? (
-            <>
-              <p className="rca-ts-in text-xl font-semibold">Dry run passed</p>
-              <p className="text-sm text-muted-foreground"><b className="text-foreground">{name}</b> is ready: every step checked out. Create the {container} for real with Live.</p>
-            </>
-          ) : (
-            <>
-              <p className="rca-ts-in text-xl font-semibold">Dry run didn&apos;t finish</p>
-              <p className="text-sm text-muted-foreground">{failed ? <>Stopped at <b className="text-foreground">{failed.label}</b>. </> : null}Fix it in the form, then run again.</p>
-            </>
-          )}
-        </div>
-        {finished && (
-          <div className="rca-ts-in flex flex-wrap gap-2">
-            <Button variant="outline" onClick={onClose}>Back to form</Button>
-            {ok && <Button onClick={onLive}>Create it live</Button>}
-          </div>
-        )}
-      </div>
-
-      <ol className="mt-5 flex items-center" aria-label="Steps">
-        {rows.map((r, i) => {
-          const st = r.status === "done" || r.status === "skipped" ? "ok" : r.status === "warn" ? "warn" : r.status === "failed" ? "bad" : r.status === "run" || r.status === "pending" ? "now" : "wait";
-          return (
-            <li key={r.id} className={cn("flex min-w-0 items-center", i < rows.length - 1 && "flex-1")} title={`${i + 1}. ${r.label}`}>
-              <span className={cn("relative grid size-5 shrink-0 place-items-center rounded-full border-2 text-[9px] font-bold transition-all duration-300 sm:size-7 sm:text-[11px]",
-                st === "ok" && "rca-pop border-success bg-success text-white",
-                st === "warn" && "rca-pop border-amber-500 bg-amber-500 text-white",
-                st === "bad" && "border-brick bg-brick text-white",
-                st === "now" && "scale-110 border-primary bg-primary/10 text-primary",
-                st === "wait" && "border-border bg-card text-muted-foreground")}>
-                {st === "ok" || st === "warn" ? <Check className="size-3 sm:size-3.5" /> : i + 1}
-                {st === "now" && <span className="rca-tour-halo absolute inset-0 rounded-full" aria-hidden />}
-              </span>
-              {i < rows.length - 1 && (
-                <span className="mx-0.5 h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-muted sm:mx-1">
-                  <span className={cn("block h-full rounded-full bg-gradient-to-r from-[#2563eb] to-[#06b6d4] transition-[width] duration-500", st === "ok" || st === "warn" ? "w-full" : "w-0")} />
-                </span>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+        {/* Left: ring + what's happening */}
+        <div className="flex flex-col justify-center gap-5">
+          <div className="flex items-center gap-5">
+            <div className="relative grid size-[96px] shrink-0 place-items-center" role="progressbar" aria-label="Dry run progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+              <svg viewBox="0 0 80 80" className="absolute inset-0 -rotate-90" aria-hidden>
+                <circle cx="40" cy="40" r={R} fill="none" stroke="currentColor" strokeWidth="6" className="text-muted" />
+                <circle cx="40" cy="40" r={R} fill="none" stroke={tone} strokeWidth="6" strokeLinecap="round"
+                  strokeDasharray={C} strokeDashoffset={C * (1 - pct)} style={{ transition: "stroke-dashoffset .5s ease-out, stroke .4s" }} />
+              </svg>
+              {finished && ok ? <span className="rca-pop grid size-12 place-items-center rounded-full bg-success text-white"><Check className="size-7" /></span>
+                : <span className="text-xl font-bold tabular-nums">{Math.round(pct * 100)}%</span>}
+            </div>
+            <div className="min-w-0 flex-1" aria-live="polite">
+              {!finished ? (
+                <>
+                  <p className="text-xs font-semibold tracking-wide text-primary uppercase">Step {Math.min(done + 1, total)} of {total}</p>
+                  <p key={cur?.id ?? rows[done]?.id} className="rca-ts-in mt-0.5 text-xl font-semibold">{cur?.label ?? rows[done]?.label ?? "Finishing…"}</p>
+                  <p className="mt-1 text-sm text-muted-foreground tabular-nums">{name} · {fmtDur(elapsed)}</p>
+                </>
+              ) : ok ? (
+                <>
+                  <p className="text-xs font-semibold tracking-wide text-success uppercase">Dry run passed</p>
+                  <p className="rca-ts-in mt-0.5 text-xl font-semibold">{name} is ready</p>
+                  <p className="mt-1 text-sm text-muted-foreground">Every step checked out. Create the {container} for real with Live.</p>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs font-semibold tracking-wide text-amber-600 uppercase">Dry run stopped</p>
+                  <p className="rca-ts-in mt-0.5 text-xl font-semibold">{failed ? failed.label : "Not finished"}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">Fix it in the form, then run the dry run again.</p>
+                </>
               )}
-            </li>
-          );
-        })}
-      </ol>
-      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
-        <span><b className="text-foreground">{done}</b> of {total} steps</span>
-        <span>{fmtDur(elapsed)}</span>
-        {checks && <span className="rca-ts-in"><b className="text-success">{checks.pass} pass</b> · <b className="text-amber-600 dark:text-amber-400">{checks.fix} to fix</b> in the SRE report</span>}
+            </div>
+          </div>
+          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">
+            {stats.map(([k, v]) => (
+              <div key={k} className="rounded-xl border bg-card px-3 py-2">
+                <dt className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{k}</dt>
+                <dd className="mt-0.5 text-sm tabular-nums">{v}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+
+        {/* Right: every step, named */}
+        <ol className="grid content-start gap-1 rounded-xl border bg-card p-2 sm:grid-cols-2 lg:grid-cols-1" aria-label="Steps">
+          {rows.map((r, i) => {
+            const st = r.status === "done" || r.status === "skipped" ? "ok" : r.status === "warn" ? "warn" : r.status === "failed" ? "bad" : r.status === "run" || r.status === "pending" ? "now" : "wait";
+            return (
+              <li key={r.id} className={cn("flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors duration-300",
+                st === "now" && "bg-primary/10 font-medium text-foreground", st === "wait" && "text-muted-foreground")}>
+                <span className={cn("relative grid size-5 shrink-0 place-items-center rounded-full border-2 text-[10px] font-bold transition-all duration-300",
+                  st === "ok" && "rca-pop border-success bg-success text-white",
+                  st === "warn" && "rca-pop border-amber-500 bg-amber-500 text-white",
+                  st === "bad" && "border-brick bg-brick text-white",
+                  st === "now" && "border-primary bg-primary/10 text-primary",
+                  st === "wait" && "border-border bg-background")}>
+                  {st === "ok" || st === "warn" ? <Check className="size-3" /> : st === "bad" ? <X className="size-3" /> : i + 1}
+                  {st === "now" && <span className="rca-tour-halo absolute inset-0 rounded-full" aria-hidden />}
+                </span>
+                <span className="min-w-0 flex-1 truncate">{r.label}</span>
+                {r.t0 && r.t1 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{fmtDur(r.t1 - r.t0)}</span>}
+                {st === "now" && <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" aria-hidden />}
+              </li>
+            );
+          })}
+        </ol>
       </div>
     </div>
   );

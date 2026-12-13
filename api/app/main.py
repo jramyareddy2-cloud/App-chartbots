@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 load_dotenv()  # api/.env for local runs; real environment variables win
 
 import hmac
+import secrets
 import json
 import re
 import time
@@ -365,6 +366,11 @@ async def _entitled(s: dict) -> None:
         raise HTTPException(403, "You aren't entitled to create projects without an organization. Ask an administrator to add it on the Entitlements page.")
 
 
+class AccessRequest(BaseModel):
+    wants: list[str] = []   # "org:<id>|<name>", "no_org", "azure"
+    note: str = ""
+
+
 class EntitlementBody(BaseModel):
     email: str
     orgs: list[dict] = []
@@ -383,8 +389,51 @@ async def entitlements_me() -> dict:
         for row in all_e.values():
             for o in row.get("orgs") or []:
                 known.setdefault(o["id"], {"id": o["id"], "name": o.get("name") or o["id"]})
-    return {**e, "admin": bool(u.get("admin")), "known_orgs": list(known.values()),
+    reqs = await store.access_requests()
+    mine = next((r for r in reqs if r["email"] == _me() and r["status"] == "pending"), None)
+    return {**e, "admin": bool(u.get("admin")), "known_orgs": list(known.values()), "request": mine,
             "any": bool(u.get("admin") or e.get("orgs") or e.get("no_org") or e.get("azure"))}
+
+
+@app.post("/api/entitlements/request")
+async def entitlements_request(body: AccessRequest) -> dict:
+    """Anyone signed in asks an administrator for access. One pending request per person; asking again updates it."""
+    me = _me()
+    if not me:
+        raise HTTPException(401, "Sign in first.")
+    wants = [w[:120] for w in body.wants[:10] if w == "no_org" or w == "azure" or w.startswith("org:")]
+    rows = await store.access_requests()
+    now = int(time.time() * 1000)
+    row = next((r for r in rows if r["email"] == me and r["status"] == "pending"), None)
+    if row:
+        row.update({"wants": wants, "note": body.note.strip()[:300], "at": now})
+    else:
+        row = {"id": secrets.token_hex(6), "email": me, "wants": wants, "note": body.note.strip()[:300], "at": now, "status": "pending"}
+        rows.insert(0, row)
+        await store.event("info", f"{me} requested access to create projects")
+    await store.save_access_requests(rows)
+    return row
+
+
+@app.get("/api/entitlements/requests")
+async def entitlements_requests() -> dict:
+    if not projects.USER.get().get("admin"):
+        raise HTTPException(403, "Administrators only.")
+    return {"requests": [r for r in await store.access_requests() if r["status"] == "pending"]}
+
+
+@app.post("/api/entitlements/requests/{rid}/dismiss")
+async def entitlements_request_dismiss(rid: str) -> dict:
+    if not projects.USER.get().get("admin"):
+        raise HTTPException(403, "Administrators only.")
+    rows = await store.access_requests()
+    row = next((r for r in rows if r["id"] == rid), None)
+    if not row:
+        raise HTTPException(404, "Request not found.")
+    row.update({"status": "dismissed", "by": _me(), "done_at": int(time.time() * 1000)})
+    await store.save_access_requests(rows)
+    await store.event("info", f"Access request from {row['email']} dismissed by {_me()}")
+    return row
 
 
 @app.get("/api/entitlements")
@@ -414,6 +463,15 @@ async def entitlements_set(body: EntitlementBody) -> dict:
            "updated_by": _me(), "updated_at": int(time.time() * 1000)}
     ents[email] = row
     await store.save_entitlements(ents)
+    # Granting anything closes that person's pending access request.
+    if orgs or body.no_org or body.azure:
+        reqs = await store.access_requests()
+        hit = False
+        for r in reqs:
+            if r["email"] == email and r["status"] == "pending":
+                r.update({"status": "granted", "by": _me(), "done_at": row["updated_at"]}); hit = True
+        if hit:
+            await store.save_access_requests(reqs)
     what = [f"organization {o['name']}" for o in orgs] + (["No organization"] if body.no_org else []) + (["Azure"] if body.azure else [])
     if (before.get("orgs"), before.get("no_org"), before.get("azure")) != (orgs, body.no_org, body.azure):
         await store.event("info", f"Entitlements for {email} set by {_me()}: {', '.join(what) if what else 'none (dry runs only)'}")

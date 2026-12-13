@@ -160,8 +160,23 @@ function usePendingDeletes(admin: boolean) {
     const load = () => fetch("/api/projects/delete-requests", { cache: "no-store" }).then((r) => r.ok ? r.json() : null)
       .then((d: { requests?: { status: string }[] } | null) => setN(d?.requests?.filter((x) => x.status === "pending" || x.status === "failed").length ?? 0)).catch(() => {});
     load();
+    const t = window.setInterval(load, 30_000);
     window.addEventListener("rca-approvals-changed", load);
-    return () => window.removeEventListener("rca-approvals-changed", load);
+    return () => { window.clearInterval(t); window.removeEventListener("rca-approvals-changed", load); };
+  }, [admin]);
+  return n;
+}
+
+function usePendingAccess(admin: boolean) {
+  const [n, setN] = React.useState(0);
+  React.useEffect(() => {
+    if (!admin) return;
+    const load = () => fetch("/api/entitlements/requests", { cache: "no-store" }).then((r) => r.ok ? r.json() : null)
+      .then((d: { requests?: unknown[] } | null) => setN(d?.requests?.length ?? 0)).catch(() => {});
+    load();
+    const t = window.setInterval(load, 30_000);
+    window.addEventListener("rca-entitlements-changed", load);
+    return () => { window.clearInterval(t); window.removeEventListener("rca-entitlements-changed", load); };
   }, [admin]);
   return n;
 }
@@ -173,8 +188,9 @@ function usePending(admin: boolean) {
     const load = () => fetch("/auth/admin/accounts", { cache: "no-store" }).then((r) => r.ok ? r.json() : null)
       .then((d: { accounts?: { status: string; reset_requested_at?: number }[] } | null) => setN(d?.accounts?.filter((a) => a.status === "pending" || a.reset_requested_at).length ?? 0)).catch(() => {});
     load();
+    const t = window.setInterval(load, 30_000);
     window.addEventListener("rca-accounts-changed", load);
-    return () => window.removeEventListener("rca-accounts-changed", load);
+    return () => { window.clearInterval(t); window.removeEventListener("rca-accounts-changed", load); };
   }, [admin]);
   return n;
 }
@@ -184,7 +200,8 @@ export function SiteHeader({ user, admin = false, profile = null }: { user: stri
   const mode = useCloudMode();
   const pendingUsers = usePending(admin);
   const pendingDeletes = usePendingDeletes(admin);
-  const badge = (href: string) => (href === "/users" ? pendingUsers : href === "/approvals" ? pendingDeletes : 0);
+  const pendingAccess = usePendingAccess(admin);
+  const badge = (href: string) => (href === "/users" ? pendingUsers : href === "/approvals" ? pendingDeletes : href === "/entitlements" ? pendingAccess : 0);
   const NAV_ITEMS = admin ? [...NAV, USERS_NAV, ENTITLEMENTS_NAV, APPROVALS_NAV] : NAV;
   return (
     <>

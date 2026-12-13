@@ -138,8 +138,12 @@ export interface ProjectNode {
 }
 
 /** A request to delete a real project or resource group; an administrator approves it. */
+export interface AccessRequest { id: string; email: string; wants: string[]; note: string; at: number; status: string; }
+
 export interface Entitlement {
   email: string;
+  /** Your own pending access request, if any (from /api/entitlements/me). */
+  request?: AccessRequest | null;
   orgs: { id: string; name: string }[];
   /** Administrators only: every organization granted to anyone. */
   known_orgs?: { id: string; name: string }[];
