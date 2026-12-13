@@ -331,7 +331,7 @@ export function NewProject() {
   }, [spec.display_name, spec.cloud, signin?.gcp.connected]);
   const dupMsg = nameInfo?.taken && nameInfo.name === spec.display_name ? `${spec.display_name} already exists.${nameInfo.suggestion ? ` Try ${nameInfo.suggestion}.` : ""}` : null;
   const errs = dupMsg ? { ...baseErrs, display_name: dupMsg } : baseErrs;
-  const runOk = !!rows && !running && rows.every((x) => x.status === "done" || x.status === "skipped") && !rows.some((x) => x.res?.summary?.startsWith("Not run"));
+  const runOk = !!rows && !running && rows.every((x) => x.status === "done" || x.status === "warn" || x.status === "skipped") && !rows.some((x) => x.res?.summary?.startsWith("Not run"));
   const show = (k: string) => (tried || touched.has(k) ? errs[k] : undefined);
   const required = ["org", "env", "app", "display_name", "region", ...(spec.network ? ["cidr"] : [])];
   const done = required.filter((k) => !errs[k]).length;
@@ -433,6 +433,8 @@ export function NewProject() {
             break;
           }
         }
+        // A dry run answers almost instantly; give each step a moment on screen so the run can be followed.
+        if (runMode === "dry") await new Promise((r) => setTimeout(r, Math.max(0, 550 - (Date.now() - t0))));
         // Step-by-step mode: wait for Continue or Stop before the next step.
         if (stepModeRef.current && i < steps.length - 1 && !cancelRef.current) {
           setPausedAt(s.id);
@@ -446,7 +448,7 @@ export function NewProject() {
       // A finished live run gets its own popup with the project's name and a console link.
       if (runMode === "live" && !cancelRef.current) {
         setRows((r) => {
-          if (r && r.every((x) => x.status === "done" || x.status === "skipped") && !r.some((x) => x.res?.summary?.startsWith("Not run"))) {
+          if (r && r.every((x) => x.status === "done" || x.status === "warn" || x.status === "skipped") && !r.some((x) => x.res?.summary?.startsWith("Not run"))) {
             setCreated({ spec: sp, number: String(ctx.project_number ?? "") });
           }
           return r;
@@ -547,7 +549,7 @@ export function NewProject() {
           <div className={cn("h-full transition-[width] duration-500", done === required.length ? "bg-success" : "bg-primary")} style={{ width: `${(done / required.length) * 100}%` }} />
         </div>
 
-        <div className="grid lg:grid-cols-[minmax(0,1fr)_400px]">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_400px] [&>*]:min-w-0">
           <form className="flex min-h-[460px] flex-col p-6 sm:p-8" onSubmit={(e) => { e.preventDefault(); run(); }} aria-label="Project settings" noValidate
             onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !running) { e.preventDefault(); if (step < WIZ.length - 1) next(); else run(); } }}>
             {draftNote && (
@@ -813,6 +815,7 @@ export function NewProject() {
       )}
       {rows && (runMode !== "dry" || dryOpen) && (
       <RunShell modal={runMode === "dry"} title={`Dry run: ${spec.project_id || spec.display_name}`} running={running} ok={runOk}
+        rows={rows} elapsed={runT ? (runT.t1 ?? now) - runT.t0 : 0} checks={report ? { pass: report.passes, fix: report.warns } : null}
         name={spec.project_id || spec.display_name} container={container} onClose={() => setDryOpen(false)}
         onLive={() => { setDryOpen(false); setStep(WIZ.length - 1); chooseLive("live"); }}>
         <section ref={resultsRef} aria-label="Run" className="grid scroll-mt-6 gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] [&>*]:min-w-0">
@@ -1062,8 +1065,9 @@ function RunDiagram({ spec, rows, ctx, live }: { spec: ProjectSpec; rows: Row[];
 
 /* A dry run plays in an animated popup; when it finishes, it shows the result and offers Live or Back.
    A live run stays on the page (it can pause, stop and retry), so the shell is just a wrapper then. */
-function RunShell({ modal, title, running, ok, name, container, onClose, onLive, children }: {
+function RunShell({ modal, title, running, ok, name, container, onClose, onLive, children, rows, elapsed, checks }: {
   modal: boolean; title: string; running: boolean; ok: boolean; name: string; container: string; onClose: () => void; onLive: () => void; children: React.ReactNode;
+  rows: Row[]; elapsed: number; checks: { pass: number; fix: number } | null;
 }) {
   const closeRef = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => {
@@ -1086,22 +1090,13 @@ function RunShell({ modal, title, running, ok, name, container, onClose, onLive,
           <span className="hidden text-xs text-muted-foreground sm:block">Dry run · nothing is created</span>
           <Button ref={closeRef} size="sm" variant="ghost" onClick={onClose} aria-label="Back to the form">Close</Button>
         </div>
-        {finished && (
-          <div className={cn("rca-ts-in flex flex-wrap items-center gap-4 border-b px-5 py-4", ok ? "bg-success/10" : "bg-amber-500/10")}>
-            <span className={cn("rca-pop grid size-11 place-items-center rounded-full text-white", ok ? "bg-success" : "bg-amber-500")}>
-              {ok ? <Check className="size-6" /> : <ListChecks className="size-5" />}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-lg font-semibold">{ok ? "Dry run passed" : "Dry run didn't finish"}</p>
-              <p className="text-sm text-muted-foreground">{ok ? <><b className="text-foreground">{name}</b> is ready: every step checked out. Create the {container} for real with Live.</> : "Check the step that stopped, fix it in the form, then run again."}</p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={onClose}>Back to form</Button>
-              {ok && <Button onClick={onLive}>Create it live</Button>}
-            </div>
-          </div>
-        )}
-        <div className="max-h-[calc(100vh-10rem)] overflow-y-auto p-4 sm:p-5">{children}</div>
+        <DryHero rows={rows} running={running} ok={ok} name={name} container={container} elapsed={elapsed} checks={checks} onClose={onClose} onLive={onLive} />
+        <details className="group border-t" open={finished || undefined}>
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-3 text-sm font-medium text-muted-foreground hover:text-foreground">
+            <ChevronRight className="size-4 transition-transform group-open:rotate-90" aria-hidden />Step details, structure and reports
+          </summary>
+          <div className="max-h-[calc(100vh-22rem)] overflow-y-auto px-4 pb-5 sm:px-5">{children}</div>
+        </details>
       </div>
     </div>
   );
@@ -1138,6 +1133,98 @@ function CreatedDialog({ spec, number, onClose }: { spec: ProjectSpec; number: s
           <a href={url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline" })}>Open in {gcp ? "Google Cloud console" : "Azure portal"} ↗</a>
           <Button ref={okRef} onClick={onClose}>Done</Button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/* The live part of the dry-run popup: a progress ring, the step being checked, a lit-up step trail,
+   and, at the end, a success burst with what was checked. Real step results only; the pacing just
+   keeps each step on screen long enough to see. */
+function DryHero({ rows, running, ok, name, container, elapsed, checks, onClose, onLive }: {
+  rows: Row[]; running: boolean; ok: boolean; name: string; container: string; elapsed: number;
+  checks: { pass: number; fix: number } | null; onClose: () => void; onLive: () => void;
+}) {
+  const total = rows.length;
+  const done = rows.filter((r) => r.status === "done" || r.status === "warn" || r.status === "skipped").length;
+  const cur = rows.find((r) => r.status === "run" || r.status === "pending");
+  const failed = rows.find((r) => r.status === "failed");
+  const pct = total ? done / total : 0;
+  const finished = !running;
+  const R = 34, C = 2 * Math.PI * R;
+  const tone = finished ? (ok ? "#10b981" : "#f59e0b") : "#2563eb";
+  const dots = ["#2563eb", "#06b6d4", "#10b981", "#f59e0b", "#8b5cf6", "#ef4444", "#2563eb", "#10b981", "#06b6d4", "#f59e0b"];
+  return (
+    <div className={cn("relative overflow-hidden px-5 py-5 transition-colors duration-500", finished ? (ok ? "bg-success/[0.07]" : "bg-amber-500/[0.07]") : "bg-primary/[0.04]")}>
+      {finished && ok && (
+        <div className="pointer-events-none absolute left-[3.25rem] top-[3.25rem]" aria-hidden>
+          {dots.map((c, i) => <span key={i} className="rca-tour-burst absolute size-2 rounded-full" style={{ background: c, animationDelay: `${(i % 3) * 60}ms`, ["--dx" as string]: `${Math.cos((i / dots.length) * 6.28) * 70}px`, ["--dy" as string]: `${Math.sin((i / dots.length) * 6.28) * 55}px` }} />)}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-5">
+        <div className="relative grid size-[88px] shrink-0 place-items-center" role="progressbar" aria-label="Dry run progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+          <svg viewBox="0 0 80 80" className="absolute inset-0 -rotate-90" aria-hidden>
+            <circle cx="40" cy="40" r={R} fill="none" stroke="currentColor" strokeWidth="6" className="text-muted" />
+            <circle cx="40" cy="40" r={R} fill="none" stroke={tone} strokeWidth="6" strokeLinecap="round"
+              strokeDasharray={C} strokeDashoffset={C * (1 - pct)} style={{ transition: "stroke-dashoffset .5s ease-out, stroke .4s" }} />
+          </svg>
+          {finished && ok ? <span className="rca-pop grid size-12 place-items-center rounded-full bg-success text-white"><Check className="size-7" /></span>
+            : <span className="text-lg font-bold tabular-nums">{Math.round(pct * 100)}%</span>}
+        </div>
+        <div className="min-w-0 flex-1" aria-live="polite">
+          {!finished ? (
+            <>
+              <p className="text-xs font-medium tracking-wide text-primary uppercase">Checking step {Math.min(done + 1, total)} of {total}</p>
+              <p key={cur?.id ?? rows[done]?.id} className="rca-ts-in mt-0.5 truncate text-lg font-semibold">{cur?.label ?? rows[done]?.label ?? "Finishing…"}</p>
+              <p className="text-sm text-muted-foreground">{name} · {fmtDur(elapsed)} · nothing is created</p>
+            </>
+          ) : ok ? (
+            <>
+              <p className="rca-ts-in text-xl font-semibold">Dry run passed</p>
+              <p className="text-sm text-muted-foreground"><b className="text-foreground">{name}</b> is ready: every step checked out. Create the {container} for real with Live.</p>
+            </>
+          ) : (
+            <>
+              <p className="rca-ts-in text-xl font-semibold">Dry run didn&apos;t finish</p>
+              <p className="text-sm text-muted-foreground">{failed ? <>Stopped at <b className="text-foreground">{failed.label}</b>. </> : null}Fix it in the form, then run again.</p>
+            </>
+          )}
+        </div>
+        {finished && (
+          <div className="rca-ts-in flex flex-wrap gap-2">
+            <Button variant="outline" onClick={onClose}>Back to form</Button>
+            {ok && <Button onClick={onLive}>Create it live</Button>}
+          </div>
+        )}
+      </div>
+
+      <ol className="mt-5 flex items-center" aria-label="Steps">
+        {rows.map((r, i) => {
+          const st = r.status === "done" || r.status === "skipped" ? "ok" : r.status === "warn" ? "warn" : r.status === "failed" ? "bad" : r.status === "run" || r.status === "pending" ? "now" : "wait";
+          return (
+            <li key={r.id} className={cn("flex min-w-0 items-center", i < rows.length - 1 && "flex-1")} title={`${i + 1}. ${r.label}`}>
+              <span className={cn("relative grid size-5 shrink-0 place-items-center rounded-full border-2 text-[9px] font-bold transition-all duration-300 sm:size-7 sm:text-[11px]",
+                st === "ok" && "rca-pop border-success bg-success text-white",
+                st === "warn" && "rca-pop border-amber-500 bg-amber-500 text-white",
+                st === "bad" && "border-brick bg-brick text-white",
+                st === "now" && "scale-110 border-primary bg-primary/10 text-primary",
+                st === "wait" && "border-border bg-card text-muted-foreground")}>
+                {st === "ok" || st === "warn" ? <Check className="size-3 sm:size-3.5" /> : i + 1}
+                {st === "now" && <span className="rca-tour-halo absolute inset-0 rounded-full" aria-hidden />}
+              </span>
+              {i < rows.length - 1 && (
+                <span className="mx-0.5 h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-muted sm:mx-1">
+                  <span className={cn("block h-full rounded-full bg-gradient-to-r from-[#2563eb] to-[#06b6d4] transition-[width] duration-500", st === "ok" || st === "warn" ? "w-full" : "w-0")} />
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
+        <span><b className="text-foreground">{done}</b> of {total} steps</span>
+        <span>{fmtDur(elapsed)}</span>
+        {checks && <span className="rca-ts-in"><b className="text-success">{checks.pass} pass</b> · <b className="text-amber-600 dark:text-amber-400">{checks.fix} to fix</b> in the SRE report</span>}
       </div>
     </div>
   );
