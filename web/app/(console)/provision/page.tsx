@@ -24,7 +24,7 @@ const OPTIONS: { id: Mode; icon: React.ComponentType<{ className?: string }>; ti
     id: "resource",
     icon: Boxes,
     title: "Maintenance request",
-    text: "Ask for a VM, cluster, database or app in an existing project. The built-in planner, or Claude if you choose, drafts an editable plan: deployed on the sample estate, or written as Terraform for your real project.",
+    text: "Ask for a VM, cluster, database or app in an existing project. The built-in planner, or the Advanced planner if you choose, drafts an editable plan: deployed on the sample estate, or written as Terraform for your real project.",
     tag: "Guided plan · sample or real project",
   },
 ];

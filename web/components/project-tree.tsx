@@ -57,9 +57,10 @@ function Row({ depth, icon: Icon, label, open, onToggle, isNew, count, children 
 }
 
 export function ProjectTree({ nodes, preview, className }: { nodes: ProjectNode[] | null; preview?: Preview | null; className?: string }) {
-  const [closed, setClosed] = React.useState<Set<string>>(new Set());
+  // Folders start collapsed; people open what they need. The new project's own path and search results open by themselves.
+  const [opened, setOpened] = React.useState<Set<string>>(new Set());
   const [q, setQ] = React.useState("");
-  const toggle = (k: string) => setClosed((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const toggle = (k: string) => setOpened((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
 
   const real = nodes ?? [];
   const has = (p: Partial<Preview>) => (k: "org" | "env" | "app") => real.some((n) =>
@@ -73,7 +74,7 @@ export function ProjectTree({ nodes, preview, className }: { nodes: ProjectNode[
   const shown = [...real, ...(pv ? [pv] : [])].filter((n) => !query || [n.org, n.env, n.app, n.project_id].some((x) => x.includes(query)) || n.mode === "preview");
   const tree = build(shown);
   const pvKey = pv ? `${pv.org}/${pv.env}/${pv.app}` : "";
-  const isOpen = (k: string) => !closed.has(k) || (!!pvKey && pvKey.startsWith(k));
+  const isOpen = (k: string) => opened.has(k) || !!query || (!!pvKey && (pvKey === k || pvKey.startsWith(`${k}/`)));
 
   return (
     <div className={cn("border bg-card", className)}>

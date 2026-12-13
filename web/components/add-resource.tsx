@@ -337,7 +337,7 @@ export function AddResource() {
     } else if (a.name === "ask") send(String(a.context.question ?? ""));
   }
 
-  const who = useClaude && health?.claude ? "Claude" : "The built-in planner";
+  const who = useClaude && health?.claude ? "The Advanced planner" : "The built-in planner";
   return (
     <div className="space-y-8">
       <p className="max-w-3xl text-[15px] text-muted-foreground">
@@ -389,7 +389,7 @@ export function AddResource() {
             {turns.map((t, i) => (
               <li key={i} className={cn("border-l-4 px-3 py-2 text-sm", t.role === "user" ? "border-primary bg-card" : "border-muted-foreground/40")}>
                 <span className="mb-0.5 block text-xs font-semibold text-muted-foreground">
-                  {t.role === "user" ? "You" : t.mode === "claude" ? "Claude" : "Built-in planner"}
+                  {t.role === "user" ? "You" : t.mode === "claude" ? "Advanced planner" : "Built-in planner"}
                 </span>
                 {t.content}
                 {t.note && <span className="mt-1 block text-xs text-muted-foreground">{t.note}</span>}
@@ -397,7 +397,7 @@ export function AddResource() {
             ))}
             {busy && turns[turns.length - 1]?.role === "user" && (
               <li className="rca-ts-in flex items-center gap-2 border-l-4 border-primary/40 px-3 py-2 text-sm text-muted-foreground">
-                <span className="text-xs font-semibold">{useClaude && health?.claude ? "Claude" : "Built-in planner"}</span>
+                <span className="text-xs font-semibold">{useClaude && health?.claude ? "Advanced planner" : "Built-in planner"}</span>
                 <span className="inline-flex gap-1" aria-label="Drafting the plan">
                   {[0, 1, 2].map((d) => <span key={d} className="size-1.5 animate-bounce rounded-full bg-primary" style={{ animationDelay: `${d * 150}ms` }} />)}
                 </span>
@@ -422,7 +422,7 @@ export function AddResource() {
               <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                 <FlowSteps steps={[
                   { icon: MessageSquareText, title: "Describe it", text: "Plain English: what, where, how big, which environment." },
-                  { icon: Sparkles, title: `${useClaude && health?.claude ? "Claude" : "The planner"} drafts a plan`, text: "Cloud, type, region, size and count, with cost and quota checked." },
+                  { icon: Sparkles, title: `${useClaude && health?.claude ? "The Advanced planner" : "The planner"} drafts a plan`, text: "Cloud, type, region, size and count, with cost and quota checked." },
                   { icon: ClipboardCheck, title: "Review and edit", text: "Change any field; the estimate updates as you go." },
                   { icon: FileCode2, title: "Provision or write Terraform", text: "Sample estate: a 6-stage pipeline. Real project: Terraform, then STOP." },
                 ]} />
@@ -494,7 +494,7 @@ export function AddResource() {
 function PlannerChoice({ value, onChange, claudeReady, disabled }: { value: boolean; onChange: (v: boolean) => void; claudeReady: boolean; disabled?: boolean }) {
   const opts = [
     { v: false, icon: Cpu, title: "Built-in planner", text: "Instant, rule-based" },
-    { v: true, icon: Wand2, title: "Claude", text: claudeReady ? "Uses API credit" : "Not configured on the server" },
+    { v: true, icon: Wand2, title: "Advanced planner", text: claudeReady ? "AI-drafted, detailed" : "Not configured on the server" },
   ];
   return (
     <div className="space-y-1.5">
