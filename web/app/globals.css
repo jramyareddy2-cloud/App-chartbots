@@ -349,3 +349,12 @@
 @keyframes rca-bar-in { from { transform: scaleY(0); } to { transform: scaleY(1); } }
 .rca-bar { animation: rca-bar-in 600ms cubic-bezier(.2,.8,.2,1) both; }
 @media (prefers-reduced-motion: reduce) { .rca-bar { animation: none; } }
+
+/* Help bot */
+@keyframes rca-help-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes rca-help-msg { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes rca-help-dot { 0%, 80%, 100% { opacity: 0.3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+.rca-help-in { animation: rca-help-in 0.22s ease-out both; }
+.rca-help-msg { animation: rca-help-msg 0.2s ease-out both; }
+.rca-help-dot { animation: rca-help-dot 1s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .rca-help-in, .rca-help-msg, .rca-help-dot { animation: none; } }

@@ -34,6 +34,29 @@ async function redis<T = unknown>(cmd: (string | number)[]): Promise<T> {
   return d.result as T;
 }
 
+/* Short-lived counters and flags (daily limits, cool-downs): Redis when available, this server's memory otherwise. */
+const mem = new Map<string, { n: number; until: number }>();
+export async function bumpCounter(key: string, ttlSec: number): Promise<number> {
+  if (URL && TOKEN) {
+    const n = await redis<number>(["INCR", key]);
+    if (n === 1) await redis(["EXPIRE", key, ttlSec]);
+    return n;
+  }
+  const now = Date.now(), c = mem.get(key);
+  const v = c && c.until > now ? { n: c.n + 1, until: c.until } : { n: 1, until: now + ttlSec * 1000 };
+  mem.set(key, v);
+  return v.n;
+}
+export async function setFlag(key: string, ttlSec: number): Promise<void> {
+  if (URL && TOKEN) { await redis(["SET", key, "1", "EX", ttlSec]); return; }
+  mem.set(key, { n: 1, until: Date.now() + ttlSec * 1000 });
+}
+export async function flagOn(key: string): Promise<boolean> {
+  if (URL && TOKEN) return Boolean(await redis<string | null>(["GET", key]));
+  const c = mem.get(key);
+  return Boolean(c && c.until > Date.now());
+}
+
 function readLocal(): Record<string, Account> {
   try { return existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : {}; } catch { return {}; }
 }

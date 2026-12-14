@@ -23,7 +23,7 @@ export default async function ConsoleLayout({ children }: Readonly<{ children: R
           © 2026 R-Cloud-AI · Intelligence meets infrastructure · <Link href="/privacy" className="hover:text-foreground hover:underline">Privacy</Link> · <Link href="/terms" className="hover:text-foreground hover:underline">Terms</Link>
         </footer>
       </div>
-      <HelpBot />
+      <HelpBot firstName={me?.first} admin={!!me?.admin} />
       {session && <IdleLogout />}
       {session && <ProductTour who={session.email} />}
     </AppProvider>
